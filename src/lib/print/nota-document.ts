@@ -104,6 +104,16 @@ export function buildNotaRows(data: NotaDocumentData): NotaRow[] {
     });
   }
 
+  for (const item of data.lineItems.filter((lineItem) =>
+    lineItem.label.toLowerCase().includes("diskon ")
+  )) {
+    rows.push({
+      kind: "pair",
+      left: item.label,
+      right: formatMoney(item.amount),
+    });
+  }
+
   rows.push(
     { kind: "pair", left: "Total", right: formatMoney(data.total) },
     {

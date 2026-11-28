@@ -12,7 +12,7 @@ export const DEFAULT_TENANT_TEMPLATES: Record<TenantTemplateKey, string> = {
   invoice_dunning_final:
     "[[nama_pelanggan]], PERINGATAN AKHIR: layanan akan dinonaktifkan jika tagihan [[tagihan]] (sisa [[sisa_tagihan]]) belum dibayar. Bayar segera: [[link_bayar]]",
   payment_success:
-    "Pembayaran [[tagihan]] sebesar [[jumlah_tagihan]] telah berhasil diterima. Terima kasih, [[nama_pelanggan]]. Lihat nota: [[link_nota]]",
+    "Pembayaran tagihan [[tagihan]] sebesar [[jumlah_tagihan]] berhasil diterima pada [[tanggal_pembayaran]] pukul [[jam_pembayaran]]. Diskon: [[diskon]]. Tunggakan dibayar: [[tunggakan]]. Terima kasih, [[nama_pelanggan]]. Lihat nota: [[link_nota]]",
   manual_invoice:
     "Halo [[nama_pelanggan]], tagihan [[tagihan]] sebesar [[jumlah_tagihan]] jatuh tempo [[jatuh_tempo]]. Tunggakan: [[tunggakan]]. Bayar di: [[link_bayar]]",
   manual_custom:
@@ -34,11 +34,14 @@ export const SAMPLE_PELANGGAN_VARS: Record<string, string> = {
   alamat: "Jl. Merdeka No. 1",
   tagihan: "Juni 2026",
   no_invoice: "2026-06",
-  jumlah_tagihan: "Rp150.000",
+  jumlah_tagihan: "Rp450.000",
+  diskon: "Rp50.000",
   sisa_tagihan: "Rp75.000",
   sisa_hari: "3",
   tunggakan: "Rp300.000 (Mei 2026, April 2026)",
   jatuh_tempo: "15 Jun 2026",
+  tanggal_pembayaran: "28 Nov 2026",
+  jam_pembayaran: "13.37",
   link_bayar: "https://app.example/p/x7k2m9n",
   link_apkportal: "https://app.example/uploads/mobile-apk/isp-example-MyWiFi-release.apk",
   nama_usaha: "RT-RW Net",

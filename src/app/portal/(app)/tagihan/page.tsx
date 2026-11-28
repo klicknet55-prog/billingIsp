@@ -3,8 +3,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PortalPayPanel } from "@/features/billing/portal-pay-panel";
 import { getTagihanSummary } from "@/features/billing/tagihan-service";
 import { tagihanBalance } from "@/features/billing/tagihan-balance";
+import {
+  calculateDiscount,
+  isDiscountEligibleTagihan,
+} from "@/features/billing/discounts";
 import { listReceipts } from "@/features/invoices/service";
-import { isTenantDuitkuConfigured } from "@/features/integrations/service";
+import { getTenantDuitkuConfigRow, isTenantDuitkuConfigured } from "@/features/integrations/service";
 import { tenantHasSaasFeature } from "@/features/tenants/saas-access";
 import { requirePelanggan } from "@/lib/auth";
 import { formatDate, formatRupiah } from "@/lib/utils";
@@ -20,14 +24,27 @@ export default async function TagihanPage({
   const error = qs.error ? decodeURIComponent(qs.error) : "";
   const success = qs.success === "1";
   const cust = await requirePelanggan();
-  const [summary, receipts] = await Promise.all([
+  const [summary, receipts, gatewayConfig] = await Promise.all([
     getTagihanSummary(cust.tenantId, cust.id),
     listReceipts(cust.tenantId, cust.id),
+    getTenantDuitkuConfigRow(cust.tenantId),
   ]);
   const hasPgFeature = await tenantHasSaasFeature(cust.tenantId, "payment_gateway");
   const onlinePayEnabled =
     hasPgFeature &&
     (process.env.DUITKU_DRIVER !== "real" || (await isTenantDuitkuConfigured(cust.tenantId)));
+  const currentDue = summary.bulanIni;
+  const gatewayDiscountAmount =
+    onlinePayEnabled &&
+    gatewayConfig?.isEnabled &&
+    currentDue &&
+    isDiscountEligibleTagihan(currentDue)
+      ? calculateDiscount(
+          tagihanBalance(currentDue),
+          gatewayConfig.diskonGatewayTipe,
+          gatewayConfig.diskonGatewayNilai
+        )
+      : 0;
 
   const primaryAmount =
     summary.totalTunggakan +
@@ -61,6 +78,7 @@ export default async function TagihanPage({
         tunggakanTotal={summary.totalTunggakan}
         hasBulanIni={summary.hasBulanIni}
         hasTunggakan={summary.tunggakan.length > 0}
+        gatewayDiscountAmount={gatewayDiscountAmount}
         onlinePayEnabled={onlinePayEnabled}
       />
 

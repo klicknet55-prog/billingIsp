@@ -134,6 +134,20 @@
       "when": 1793278081000,
       "tag": "0018_data_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795850684861,
+      "tag": "0019_discount_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795856987696,
+      "tag": "0020_dear_echo",
+      "breakpoints": true
     }
   ]
 }

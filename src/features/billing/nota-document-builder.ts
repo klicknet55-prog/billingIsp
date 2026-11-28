@@ -1,9 +1,13 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import {
+  allocateDiscountPortion,
+  resolveTagihanRegularDiscount,
+} from "@/features/billing/discounts";
 import { formatTagihanPeriode } from "@/features/billing/format-periode";
 import { getReceiptDetail } from "@/features/billing/payment-service";
 import { db } from "@/lib/db";
-import { paketInternet, users } from "@/lib/db/schema";
+import { paketInternet, tagihan, users } from "@/lib/db/schema";
 import type { NotaDocumentData } from "@/lib/print/nota-document";
 
 function isGatewayMetode(metode: string | null | undefined): boolean {
@@ -65,7 +69,75 @@ export async function buildNotaDocumentForReceipt(input: {
       : Promise.resolve(null),
   ]);
 
-  const lineItems = receipt.lineItems ?? [];
+  const lineItems = [...(receipt.lineItems ?? [])];
+  const regularDiscountPeriods = new Set(
+    lineItems
+      .filter((item) => item.label.toLowerCase().includes("diskon reguler"))
+      .map((item) => item.periode)
+  );
+  const paidPeriods = [
+    ...new Set(
+      lineItems
+        .filter((item) => !item.label.toLowerCase().includes("diskon "))
+        .map((item) => item.periode)
+        .filter(Boolean)
+    ),
+  ];
+  const [linkedTagihanRows, periodTagihanRows] = await Promise.all([
+    detail.links.length
+      ? db.query.tagihan.findMany({
+          where: inArray(
+            tagihan.id,
+            detail.links.map((link) => link.tagihanId)
+          ),
+        })
+      : Promise.resolve([]),
+    paidPeriods.length
+      ? db.query.tagihan.findMany({
+          where: and(
+            eq(tagihan.tenantId, input.tenantId),
+            eq(tagihan.pelangganId, cust.id),
+            inArray(tagihan.periode, paidPeriods)
+          ),
+        })
+      : Promise.resolve([]),
+  ]);
+  const tagihanRows = [
+    ...new Map(
+      [...linkedTagihanRows, ...periodTagihanRows].map((bill) => [bill.id, bill])
+    ).values(),
+  ];
+  for (const bill of tagihanRows) {
+    if (regularDiscountPeriods.has(bill.periode)) continue;
+    const discount = resolveTagihanRegularDiscount(
+      bill.diskonReguler,
+      bill.amount,
+      paket?.hargaBulanan ?? bill.amount,
+      cust.diskonRegulerTipe,
+      cust.diskonRegulerNilai
+    );
+    if (discount === 0) continue;
+
+    const paymentLine = lineItems.find(
+      (item) =>
+        item.periode === bill.periode &&
+        !item.label.toLowerCase().includes("diskon ")
+    );
+    const paidAmount = paymentLine?.amount ?? bill.amount;
+    const allocatedDiscount = allocateDiscountPortion(
+      discount,
+      bill.amount,
+      0,
+      paidAmount
+    );
+    if (allocatedDiscount > 0) {
+      lineItems.push({
+        periode: bill.periode,
+        amount: -allocatedDiscount,
+        label: "Diskon reguler",
+      });
+    }
+  }
   const periodeList = [
     ...new Set(
       lineItems

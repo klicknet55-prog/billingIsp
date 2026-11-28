@@ -166,6 +166,10 @@ export const pelanggan = pgTable("pelanggan", {
   odpPort: text("odp_port"),
   tglDaftar: timestamp("tgl_daftar", { withTimezone: true }),
   tglJatuhTempo: timestamp("tgl_jatuh_tempo", { withTimezone: true }),
+  diskonRegulerTipe: text("diskon_reguler_tipe", { enum: ["nominal", "persen"] })
+    .notNull()
+    .default("nominal"),
+  diskonRegulerNilai: integer("diskon_reguler_nilai").notNull().default(0),
   isIsolated: boolean("is_isolated").notNull().default(false),
   createdBy: text("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -205,6 +209,7 @@ export const tagihan = pgTable(
       .references(() => pelanggan.id),
     periode: text("periode").notNull(),
     amount: integer("amount").notNull(),
+    diskonReguler: integer("diskon_reguler").notNull().default(0),
     dueDate: timestamp("due_date", { withTimezone: true }).notNull(),
     kind: text("kind", { enum: ["first", "recurring"] }).notNull(),
     status: text("status", { enum: ["open", "tunggakan", "processing", "paid", "partial"] })
@@ -330,6 +335,10 @@ export const tenantDuitkuConfigs = pgTable("tenant_duitku_config", {
   callbackUrl: text("callback_url"),
   inquiryUrl: text("inquiry_url"),
   paymentMethod: text("payment_method").notNull().default("VC"),
+  diskonGatewayTipe: text("diskon_gateway_tipe", { enum: ["nominal", "persen"] })
+    .notNull()
+    .default("nominal"),
+  diskonGatewayNilai: integer("diskon_gateway_nilai").notNull().default(0),
   isEnabled: boolean("is_enabled").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

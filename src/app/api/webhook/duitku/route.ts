@@ -102,6 +102,8 @@ export async function POST(req: Request) {
           pelangganId?: string;
           selection?: PaymentSelection;
           idempotencyKey?: string;
+          gatewayDiscountAmount?: number;
+          gatewayDiscountTagihanIds?: string[];
         };
         if (
           meta.kind === "tagihan_pay" &&

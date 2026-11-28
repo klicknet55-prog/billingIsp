@@ -24,6 +24,7 @@ import {
   syncTagihanForPelanggan,
 } from "@/features/billing/tagihan-service";
 import { tagihanBalance } from "@/features/billing/tagihan-balance";
+import { resolveTagihanRegularDiscount } from "@/features/billing/discounts";
 import { getPelanggan } from "@/features/customers/service";
 import { formatTagihanPeriode } from "@/features/messages/context";
 import { requireUser } from "@/lib/auth";
@@ -180,6 +181,7 @@ export default async function TagihanPelangganDetailPage({
               <TableRow>
                 <TableHead>Periode</TableHead>
                 <TableHead>Total</TableHead>
+                <TableHead>Diskon reguler</TableHead>
                 <TableHead>Dibayar</TableHead>
                 <TableHead>Sisa</TableHead>
                 <TableHead>Jatuh tempo</TableHead>
@@ -191,6 +193,17 @@ export default async function TagihanPelangganDetailPage({
                 <TableRow key={t.id}>
                   <TableCell>{formatTagihanPeriode(t.periode)}</TableCell>
                   <TableCell>{formatRupiah(t.amount)}</TableCell>
+                  <TableCell>
+                    {formatRupiah(
+                      resolveTagihanRegularDiscount(
+                        t.diskonReguler,
+                        t.amount,
+                        hargaPaket,
+                        cust.diskonRegulerTipe,
+                        cust.diskonRegulerNilai
+                      )
+                    )}
+                  </TableCell>
                   <TableCell>{formatRupiah(t.amountPaid ?? 0)}</TableCell>
                   <TableCell>{formatRupiah(tagihanBalance(t))}</TableCell>
                   <TableCell>{formatDate(t.dueDate)}</TableCell>
@@ -215,7 +228,7 @@ export default async function TagihanPelangganDetailPage({
               ))}
               {history.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
                     Belum ada riwayat tagihan.
                   </TableCell>
                 </TableRow>

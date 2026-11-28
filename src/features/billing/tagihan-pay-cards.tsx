@@ -6,6 +6,7 @@ import { formatRupiah } from "@/lib/utils";
 export function TagihanPayCards({
   bulanIniAmount,
   tunggakanTotal,
+  gatewayDiscountAmount = 0,
   hasBulanIni,
   hasTunggakan,
   pending,
@@ -14,6 +15,7 @@ export function TagihanPayCards({
 }: {
   bulanIniAmount: number;
   tunggakanTotal: number;
+  gatewayDiscountAmount?: number;
   hasBulanIni: boolean;
   hasTunggakan: boolean;
   pending?: boolean;
@@ -22,6 +24,11 @@ export function TagihanPayCards({
 }) {
   const canPayKeduanya = hasBulanIni && hasTunggakan;
   const busy = pending ?? false;
+  const bayarBulanIni = Math.max(0, bulanIniAmount - gatewayDiscountAmount);
+  const totalBayarKeduanya = Math.max(
+    0,
+    bulanIniAmount + tunggakanTotal - gatewayDiscountAmount
+  );
   const pgOffHint =
     "Pembayaran online belum tersedia. Hubungi ISP Anda untuk mengaktifkan payment gateway.";
 
@@ -40,6 +47,12 @@ export function TagihanPayCards({
             <span className="text-base font-normal text-muted-foreground">Tidak ada</span>
           )}
         </p>
+        {gatewayDiscountAmount > 0 && (
+          <p className="mt-1 text-xs text-green-700 dark:text-green-300">
+            Diskon payment gateway {formatRupiah(gatewayDiscountAmount)}; bayar{" "}
+            {formatRupiah(bayarBulanIni)}.
+          </p>
+        )}
         <HintButton
           className="mt-3"
           size="sm"
@@ -53,7 +66,9 @@ export function TagihanPayCards({
           }
           onClick={() => onPay("bulan_ini")}
         >
-          Bayar Bulan Ini
+          {gatewayDiscountAmount > 0
+            ? `Bayar Bulan Ini (${formatRupiah(bayarBulanIni)})`
+            : "Bayar Bulan Ini"}
         </HintButton>
       </div>
 
@@ -98,7 +113,7 @@ export function TagihanPayCards({
           onClick={() => onPay("keduanya")}
         >
           {canPayKeduanya
-            ? `Bayar Bulan Ini + Tunggakan (${formatRupiah(bulanIniAmount + tunggakanTotal)})`
+            ? `Bayar Bulan Ini + Tunggakan (${formatRupiah(totalBayarKeduanya)})`
             : "Bayar Bulan Ini + Tunggakan"}
         </HintButton>
       </div>

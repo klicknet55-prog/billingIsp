@@ -26,6 +26,8 @@ export interface DuitkuTenantConfigResolved {
   callbackUrl: string;
   inquiryUrl: string;
   paymentMethod: string;
+  diskonGatewayTipe: "nominal" | "persen";
+  diskonGatewayNilai: number;
   source: "tenant";
 }
 
@@ -90,6 +92,8 @@ export async function getTenantDuitkuConfig(tenantId: string): Promise<DuitkuTen
     callbackUrl,
     inquiryUrl: resolveDuitkuInquiryUrl(row.inquiryUrl),
     paymentMethod: row.paymentMethod || "VC",
+    diskonGatewayTipe: row.diskonGatewayTipe,
+    diskonGatewayNilai: row.diskonGatewayNilai,
     source: "tenant",
   };
 }
@@ -208,6 +212,8 @@ export async function upsertTenantDuitkuConfig(input: {
   callbackUrl?: string;
   inquiryUrl?: string;
   paymentMethod?: string;
+  diskonGatewayTipe?: "nominal" | "persen";
+  diskonGatewayNilai?: number;
   isEnabled: boolean;
 }) {
   const current = await getTenantDuitkuConfigRow(input.tenantId);
@@ -222,6 +228,8 @@ export async function upsertTenantDuitkuConfig(input: {
     callbackUrl: input.callbackUrl?.trim() || null,
     inquiryUrl: input.inquiryUrl?.trim() || null,
     paymentMethod: input.paymentMethod?.trim() || "VC",
+    diskonGatewayTipe: input.diskonGatewayTipe ?? "nominal",
+    diskonGatewayNilai: input.diskonGatewayNilai ?? 0,
     isEnabled: input.isEnabled,
     updatedAt: new Date(),
   };

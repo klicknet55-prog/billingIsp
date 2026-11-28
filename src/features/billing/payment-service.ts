@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   invoices,
+  paketInternet,
   paymentAttempts,
   paymentGatewayLogs,
   pelanggan,
@@ -26,6 +27,11 @@ import { startOfDay } from "@/features/jobs/due-date";
 import { createLogger } from "@/lib/logger";
 import { newId } from "@/lib/utils";
 import { notifyPaymentSuccess } from "@/features/notifications/push-sender";
+import {
+  allocateDiscountPortion,
+  isDiscountEligibleTagihan,
+  resolveTagihanRegularDiscount,
+} from "@/features/billing/discounts";
 
 const log = createLogger("billing:payment");
 
@@ -114,6 +120,8 @@ async function finalizePaymentSideEffects(input: {
 export async function payTagihan(
   input: PayInputBase & {
     selection: PaymentSelection;
+    gatewayDiscountAmount?: number;
+    gatewayDiscountTagihanIds?: string[];
   }
 ): Promise<PayTagihanResult> {
   const key = input.idempotencyKey.trim();
@@ -207,14 +215,62 @@ async function executeTagihanPayments(input: {
   selection: PaymentSelection;
   summary: Awaited<ReturnType<typeof getTagihanSummary>>;
   partial?: boolean;
+  gatewayDiscountAmount?: number;
+  gatewayDiscountTagihanIds?: string[];
 }): Promise<PayTagihanResult> {
+  const gatewayDiscountAmount = input.gatewayDiscountAmount ?? 0;
+  if (!Number.isSafeInteger(gatewayDiscountAmount) || gatewayDiscountAmount < 0) {
+    throw new Error("Nilai diskon payment gateway tidak valid.");
+  }
+  const now = new Date();
+  const paymentTagihanIds = new Set(input.payments.map((payment) => payment.tagihan.id));
+  const eligibleTagihanIds = new Set(
+    input.gatewayDiscountTagihanIds ??
+      input.payments
+        .filter((payment) => isDiscountEligibleTagihan(payment.tagihan, now))
+        .map((payment) => payment.tagihan.id)
+  );
+  if ([...eligibleTagihanIds].some((id) => !paymentTagihanIds.has(id))) {
+    throw new Error("Tagihan diskon payment gateway tidak sesuai dengan pembayaran.");
+  }
+  const discountEligibleAmount = input.payments.reduce(
+    (sum, payment) =>
+      eligibleTagihanIds.has(payment.tagihan.id) ? sum + payment.amount : sum,
+    0
+  );
+  if (gatewayDiscountAmount > discountEligibleAmount) {
+    throw new Error("Diskon payment gateway melebihi tagihan berjalan yang memenuhi syarat.");
+  }
+  let discountRemaining = gatewayDiscountAmount;
+  const discountByTagihanId = new Map<string, number>();
+  for (const payment of input.payments) {
+    if (!eligibleTagihanIds.has(payment.tagihan.id)) continue;
+    const discount = Math.min(payment.amount, discountRemaining);
+    if (discount > 0) discountByTagihanId.set(payment.tagihan.id, discount);
+    discountRemaining -= discount;
+  }
+
   const custBefore = await db.query.pelanggan.findFirst({
     where: and(
       eq(pelanggan.tenantId, input.tenantId),
       eq(pelanggan.id, input.pelangganId)
     ),
-    columns: { isIsolated: true },
+    columns: {
+      isIsolated: true,
+      paketInternetId: true,
+      diskonRegulerTipe: true,
+      diskonRegulerNilai: true,
+    },
   });
+  const customerPackage = custBefore?.paketInternetId
+    ? await db.query.paketInternet.findFirst({
+        where: and(
+          eq(paketInternet.tenantId, input.tenantId),
+          eq(paketInternet.id, custBefore.paketInternetId)
+        ),
+        columns: { hargaBulanan: true },
+      })
+    : null;
 
   const attemptId = newId("pay");
   await db.insert(paymentAttempts).values({
@@ -248,9 +304,26 @@ async function executeTagihanPayments(input: {
     where: inArray(tagihan.id, tagihanIds),
   });
   const freshById = new Map(freshRows.map((r) => [r.id, r]));
+  const regularDiscountByTagihanId = new Map<string, number>();
+  for (const payment of input.payments) {
+    const currentTagihan = freshById.get(payment.tagihan.id)!;
+    const discount = allocateDiscountPortion(
+      resolveTagihanRegularDiscount(
+        currentTagihan.diskonReguler,
+        currentTagihan.amount,
+        customerPackage?.hargaBulanan ?? currentTagihan.amount,
+        custBefore?.diskonRegulerTipe ?? "nominal",
+        custBefore?.diskonRegulerNilai ?? 0
+      ),
+      currentTagihan.amount,
+      currentTagihan.amountPaid ?? 0,
+      payment.amount
+    );
+    if (discount > 0) regularDiscountByTagihanId.set(currentTagihan.id, discount);
+  }
 
-  const now = new Date();
-  const total = input.payments.reduce((s, p) => s + p.amount, 0);
+  const total =
+    input.payments.reduce((s, p) => s + p.amount, 0) - gatewayDiscountAmount;
   const lineItems = input.payments.map((p) => {
     const t = freshById.get(p.tagihan.id)!;
     const labelBase = input.summary.tunggakan.some((x) => x.id === t.id)
@@ -259,10 +332,33 @@ async function executeTagihanPayments(input: {
     const partialLabel = p.amount < tagihanBalance(t) ? " (sebagian)" : "";
     return {
       periode: t.periode,
-      amount: p.amount,
+      amount: p.amount + (regularDiscountByTagihanId.get(t.id) ?? 0),
       label: `${labelBase}${partialLabel}`,
     };
   });
+  for (const payment of input.payments) {
+    const discount = regularDiscountByTagihanId.get(payment.tagihan.id) ?? 0;
+    if (discount > 0) {
+      lineItems.push({
+        periode: payment.tagihan.periode,
+        amount: -discount,
+        label: "Diskon reguler",
+      });
+    }
+  }
+  if (gatewayDiscountAmount > 0) {
+    const discountedPayment = input.payments.find(
+      (payment) => (discountByTagihanId.get(payment.tagihan.id) ?? 0) > 0
+    );
+    if (!discountedPayment) {
+      throw new Error("Diskon payment gateway tidak dapat dialokasikan ke tagihan.");
+    }
+    lineItems.push({
+      periode: discountedPayment.tagihan.periode,
+      amount: -gatewayDiscountAmount,
+      label: "Diskon payment gateway",
+    });
+  }
 
   const { receiptId, noNota } = await createReceiptNo(input.tenantId);
 
@@ -306,7 +402,7 @@ async function executeTagihanPayments(input: {
         id: newId("rtl"),
         receiptId,
         tagihanId: t.id,
-        amount: p.amount,
+        amount: p.amount - (discountByTagihanId.get(t.id) ?? 0),
       });
 
       updatedTagihan.push({ ...t, status: newStatus, amountPaid: newPaid });
@@ -342,7 +438,7 @@ async function executeTagihanPayments(input: {
       emitWebhookEvent(input.tenantId, event, {
         tagihanId: t.id,
         pelangganId: input.pelangganId,
-        amount: p.amount,
+        amount: p.amount - (discountByTagihanId.get(t.id) ?? 0),
         amountPaid: t.amountPaid,
         balance: tagihanBalance(t),
         paidAt: now.toISOString(),
@@ -366,6 +462,17 @@ async function executeTagihanPayments(input: {
       pelangganNama: cust?.nama ?? "Pelanggan",
       noNota,
       total,
+      paidAt: now,
+      paidItems: input.payments.map((payment) => ({
+        periode: payment.tagihan.periode,
+        amount: payment.amount,
+        discountAmount:
+          (regularDiscountByTagihanId.get(payment.tagihan.id) ?? 0) +
+          (discountByTagihanId.get(payment.tagihan.id) ?? 0),
+        isArrears:
+          payment.tagihan.status === "tunggakan" ||
+          startOfDay(payment.tagihan.dueDate) < startOfDay(now),
+      })),
     });
     log.info(`Pembayaran ${noNota} ${kind} Rp${total} via ${input.metode}`);
     return { receiptId, noNota, total, partial: input.partial };

@@ -57,6 +57,8 @@ export default async function IntegrasiPage({
           callbackUrl: duitku?.callbackUrl,
           inquiryUrl: duitku?.inquiryUrl,
           paymentMethod: duitku?.paymentMethod,
+          diskonGatewayTipe: duitku?.diskonGatewayTipe,
+          diskonGatewayNilai: duitku?.diskonGatewayNilai,
           isEnabled: duitku?.isEnabled ?? false,
           hasApiKey: !!duitku?.apiKeyEncrypted,
         }}

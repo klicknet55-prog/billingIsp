@@ -38,11 +38,16 @@ export function DuitkuConfigForm({
     callbackUrl?: string | null;
     inquiryUrl?: string | null;
     paymentMethod?: string | null;
+    diskonGatewayTipe?: "nominal" | "persen";
+    diskonGatewayNilai?: number;
     isEnabled?: boolean;
     hasApiKey: boolean;
   };
 }) {
   const [state, action] = useActionState(saveTenantDuitkuConfigAction, initial);
+  const [diskonGatewayTipe, setDiskonGatewayTipe] = useState(
+    defaults.diskonGatewayTipe ?? "nominal"
+  );
   const { toast } = useToast();
   useEffect(() => {
     if (state.ok) toast({ title: "Konfigurasi Duitku tersimpan", variant: "success" });
@@ -103,6 +108,42 @@ export function DuitkuConfigForm({
           className="h-9 w-full rounded-md border px-3 text-sm"
         />
         {fe.inquiryUrl && <p className="text-xs text-destructive">{fe.inquiryUrl}</p>}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-sm font-medium">Tipe diskon payment gateway</label>
+          <select
+            name="diskonGatewayTipe"
+            value={diskonGatewayTipe}
+            onChange={(e) =>
+              setDiskonGatewayTipe(e.target.value as typeof diskonGatewayTipe)
+            }
+            className="h-9 w-full rounded-md border px-3 text-sm"
+          >
+            <option value="nominal">Nominal (Rp)</option>
+            <option value="persen">Persentase (%)</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-sm font-medium">Nilai diskon payment gateway</label>
+          <input
+            name="diskonGatewayNilai"
+            type="number"
+            min="0"
+            max={diskonGatewayTipe === "persen" ? 100 : undefined}
+            step="1"
+            defaultValue={defaults.diskonGatewayNilai ?? 0}
+            className="h-9 w-full rounded-md border px-3 text-sm"
+            required
+          />
+          {fe.diskonGatewayNilai && (
+            <p className="text-xs text-destructive">{fe.diskonGatewayNilai}</p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            Diskon hanya mengurangi tagihan berjalan yang belum terlambat; tunggakan tidak
+            mendapat diskon.
+          </p>
+        </div>
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input

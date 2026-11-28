@@ -36,7 +36,17 @@ const duitkuSchema = z.object({
   callbackUrl: z.string().trim().url("Callback URL tidak valid").min(1, "Callback URL wajib"),
   inquiryUrl: z.string().trim().url("Inquiry URL tidak valid").optional().or(z.literal("")),
   paymentMethod: z.string().trim().min(1, "Payment method wajib"),
+  diskonGatewayTipe: z.enum(["nominal", "persen"]),
+  diskonGatewayNilai: z.coerce.number().int().min(0, "Diskon tidak boleh negatif"),
   isEnabled: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.diskonGatewayTipe === "persen" && data.diskonGatewayNilai > 100) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["diskonGatewayNilai"],
+      message: "Diskon persentase maksimal 100%.",
+    });
+  }
 });
 
 const waSchema = z
@@ -254,9 +264,12 @@ export async function saveTenantDuitkuConfigAction(
       callbackUrl: parsed.data.callbackUrl || undefined,
       inquiryUrl: parsed.data.inquiryUrl || undefined,
       paymentMethod: parsed.data.paymentMethod,
+      diskonGatewayTipe: parsed.data.diskonGatewayTipe,
+      diskonGatewayNilai: parsed.data.diskonGatewayNilai,
       isEnabled: parsed.data.isEnabled === "on",
     });
     revalidatePath("/dashboard/integrasi");
+    revalidatePath("/portal/tagihan");
     return { ok: true };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };

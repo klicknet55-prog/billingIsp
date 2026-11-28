@@ -21,10 +21,12 @@ import {
   OUTSTANDING_TAGIHAN_STATUSES,
   tagihanBalance,
 } from "@/features/billing/tagihan-balance";
+import { isAutoIsolationEligibleStatus } from "@/features/billing/isolation-policy";
 import { setIsolasi } from "@/features/customers/service";
 import { emitWebhookEvent } from "@/features/webhooks/dispatch";
 import { shouldGenerateInvoice } from "@/features/jobs/billing";
 import { newId } from "@/lib/utils";
+import { amountAfterDiscount } from "@/features/billing/discounts";
 import type { TagihanPelangganRow, TagihanPelangganStatus } from "./tagihan-types";
 
 export type { TagihanPelangganRow, TagihanPelangganStatus } from "./tagihan-types";
@@ -200,16 +202,32 @@ export async function ensureTagihanForCustomer(
     }
 
     const id = newId("tgh");
+    const amount = isPastDue(dueDate, now)
+      ? hargaBulanan
+      : amountAfterDiscount(
+          hargaBulanan,
+          cust.diskonRegulerTipe,
+          cust.diskonRegulerNilai
+        );
+    const diskonReguler = hargaBulanan - amount;
     await db.insert(tagihan).values({
       id,
       tenantId,
       pelangganId,
       periode,
-      amount: hargaBulanan,
+      amount,
+      diskonReguler,
       dueDate,
       kind: priorCount === 0 ? "first" : "recurring",
-      status: "open",
+      status: amount === 0 ? "paid" : "open",
+      paidAt: amount === 0 ? now : null,
+      metodeBayar: amount === 0 ? "Diskon reguler" : null,
     });
+
+    if (amount === 0) {
+      await advancePelangganDueDate(tenantId, pelangganId);
+      continue;
+    }
 
     return (await db.query.tagihan.findFirst({ where: eq(tagihan.id, id) })) ?? null;
   }
@@ -280,13 +298,14 @@ export async function isolateOverdueUnpaid(
     where: tenantId
       ? and(
           eq(tagihan.tenantId, tenantId),
-          inArray(tagihan.status, [...OUTSTANDING_TAGIHAN_STATUSES])
+          inArray(tagihan.status, ["open", "partial"])
         )
-      : inArray(tagihan.status, [...OUTSTANDING_TAGIHAN_STATUSES]),
+      : inArray(tagihan.status, ["open", "partial"]),
   });
 
   const fromTagihan = new Map<string, { tenantId: string; pelangganId: string }>();
   for (const row of openRows) {
+    if (!isAutoIsolationEligibleStatus(row.status)) continue;
     if (tagihanBalance(row) <= 0) continue;
     const isolationDays = isolationDaysByTenant.get(row.tenantId);
     if (isolationDays === undefined) continue;
@@ -336,10 +355,14 @@ export async function isolateOverdueUnpaid(
           eq(tagihan.tenantId, cust.tenantId),
           eq(tagihan.pelangganId, cust.id),
           eq(tagihan.periode, periode),
-          inArray(tagihan.status, [...OUTSTANDING_TAGIHAN_STATUSES])
+          inArray(tagihan.status, ["open", "partial"])
         ),
       });
-      if (hasBalance && tagihanBalance(hasBalance) > 0) {
+      if (
+        hasBalance &&
+        isAutoIsolationEligibleStatus(hasBalance.status) &&
+        tagihanBalance(hasBalance) > 0
+      ) {
         await setIsolasi(cust.tenantId, cust.id, true);
         await notifyPelangganIsolated(cust.tenantId, cust.id, "overdue_unpaid");
         count++;
@@ -485,7 +508,7 @@ function resolvePelangganTagihanStatus(
   return "not_due";
 }
 
-/** Sinkronkan tagihan satu pelanggan (buat + isolir jika lewat tempo). */
+/** Sinkronkan tagihan satu pelanggan tanpa mengubah status isolasi saat halaman dibuka. */
 export async function syncTagihanForPelanggan(
   tenantId: string,
   pelangganId: string,
@@ -496,10 +519,9 @@ export async function syncTagihanForPelanggan(
   if (harga > 0) {
     await ensureTagihanForCustomer(tenantId, pelangganId, harga, now, settings);
   }
-  await isolateOverdueUnpaid(tenantId, now);
 }
 
-/** Sinkronkan tagihan tenant (buat yang belum ada + isolir lewat jatuh tempo). */
+/** Sinkronkan tagihan tenant tanpa menjalankan otomatisasi isolasi saat halaman dibuka. */
 export async function syncTagihanForTenant(
   tenantId: string,
   now: Date = new Date(),
@@ -520,7 +542,6 @@ export async function syncTagihanForTenant(
     await ensureTagihanForCustomer(tenantId, cust.id, cust.harga, now, settings);
   }
 
-  await isolateOverdueUnpaid(tenantId, now);
 }
 
 /** Daftar pelanggan dengan ringkasan tagihan untuk halaman admin. */

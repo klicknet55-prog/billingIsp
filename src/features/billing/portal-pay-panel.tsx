@@ -7,12 +7,14 @@ import { TagihanPayCards } from "@/features/billing/tagihan-pay-cards";
 export function PortalPayPanel({
   bulanIniAmount,
   tunggakanTotal,
+  gatewayDiscountAmount = 0,
   hasBulanIni,
   hasTunggakan,
   onlinePayEnabled = true,
 }: {
   bulanIniAmount: number;
   tunggakanTotal: number;
+  gatewayDiscountAmount?: number;
   hasBulanIni: boolean;
   hasTunggakan: boolean;
   onlinePayEnabled?: boolean;
@@ -39,6 +41,7 @@ export function PortalPayPanel({
     <TagihanPayCards
       bulanIniAmount={bulanIniAmount}
       tunggakanTotal={tunggakanTotal}
+      gatewayDiscountAmount={gatewayDiscountAmount}
       hasBulanIni={hasBulanIni}
       hasTunggakan={hasTunggakan}
       pending={pending}

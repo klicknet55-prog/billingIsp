@@ -183,6 +183,10 @@ export const pelanggan = sqliteTable("pelanggan", {
   /** Tanggal pendaftaran pelanggan — anchor billing (default = hari dibuat). */
   tglDaftar: integer("tgl_daftar", { mode: "timestamp" }),
   tglJatuhTempo: integer("tgl_jatuh_tempo", { mode: "timestamp" }),
+  diskonRegulerTipe: text("diskon_reguler_tipe", { enum: ["nominal", "persen"] })
+    .notNull()
+    .default("nominal"),
+  diskonRegulerNilai: integer("diskon_reguler_nilai").notNull().default(0),
   isIsolated: integer("is_isolated", { mode: "boolean" }).notNull().default(false),
   createdBy: text("created_by").references(() => users.id),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().default(now),
@@ -223,6 +227,7 @@ export const tagihan = sqliteTable("tagihan", {
     .references(() => pelanggan.id),
   periode: text("periode").notNull(),
   amount: integer("amount").notNull(),
+  diskonReguler: integer("diskon_reguler").notNull().default(0),
   dueDate: integer("due_date", { mode: "timestamp" }).notNull(),
   kind: text("kind", { enum: ["first", "recurring"] }).notNull(),
   status: text("status", { enum: ["open", "tunggakan", "processing", "paid", "partial"] })
@@ -356,6 +361,10 @@ export const tenantDuitkuConfigs = sqliteTable("tenant_duitku_config", {
   callbackUrl: text("callback_url"),
   inquiryUrl: text("inquiry_url"),
   paymentMethod: text("payment_method").notNull().default("VC"),
+  diskonGatewayTipe: text("diskon_gateway_tipe", { enum: ["nominal", "persen"] })
+    .notNull()
+    .default("nominal"),
+  diskonGatewayNilai: integer("diskon_gateway_nilai").notNull().default(0),
   isEnabled: integer("is_enabled", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().default(now),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(now),

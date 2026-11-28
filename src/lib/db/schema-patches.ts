@@ -49,6 +49,31 @@ export const COLUMN_PATCHES: { table: string; column: string; sql: string }[] = 
     sql: "ALTER TABLE pelanggan ADD COLUMN odp_port TEXT",
   },
   {
+    table: "pelanggan",
+    column: "diskon_reguler_tipe",
+    sql: "ALTER TABLE pelanggan ADD COLUMN diskon_reguler_tipe TEXT NOT NULL DEFAULT 'nominal'",
+  },
+  {
+    table: "pelanggan",
+    column: "diskon_reguler_nilai",
+    sql: "ALTER TABLE pelanggan ADD COLUMN diskon_reguler_nilai INTEGER NOT NULL DEFAULT 0",
+  },
+  {
+    table: "tagihan",
+    column: "diskon_reguler",
+    sql: "ALTER TABLE tagihan ADD COLUMN diskon_reguler INTEGER NOT NULL DEFAULT 0",
+  },
+  {
+    table: "tenant_duitku_config",
+    column: "diskon_gateway_tipe",
+    sql: "ALTER TABLE tenant_duitku_config ADD COLUMN diskon_gateway_tipe TEXT NOT NULL DEFAULT 'nominal'",
+  },
+  {
+    table: "tenant_duitku_config",
+    column: "diskon_gateway_nilai",
+    sql: "ALTER TABLE tenant_duitku_config ADD COLUMN diskon_gateway_nilai INTEGER NOT NULL DEFAULT 0",
+  },
+  {
     table: "router",
     column: "latitude",
     sql: "ALTER TABLE router ADD COLUMN latitude REAL",

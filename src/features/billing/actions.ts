@@ -11,13 +11,17 @@ import {
   type PaymentSelection,
 } from "@/features/billing/tagihan-service";
 import { tagihanBalance } from "@/features/billing/tagihan-balance";
-import { isTenantDuitkuConfigured } from "@/features/integrations/service";
+import { getTenantDuitkuConfigRow, isTenantDuitkuConfigured } from "@/features/integrations/service";
 import { tenantHasSaasFeature } from "@/features/tenants/saas-access";
 import { requireUser, requirePelanggan } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { paymentGatewayLogs } from "@/lib/db/schema";
 import { getDuitkuClient } from "@/lib/integrations/duitku";
 import { newId } from "@/lib/utils";
+import {
+  calculateDiscount,
+  isDiscountEligibleTagihan,
+} from "@/features/billing/discounts";
 
 function isNextRedirectError(err: unknown): boolean {
   return (
@@ -149,9 +153,33 @@ export async function payTagihanPortalAction(formData: FormData) {
     redirect(`/portal/tagihan?error=${encodeURIComponent("Tidak ada tagihan yang dapat dibayar.")}`);
   }
   const total = resolvePayableBalance(payable);
+  const gatewayConfig = await getTenantDuitkuConfigRow(cust.tenantId);
+  const hasPaymentGatewayFeature = await tenantHasSaasFeature(
+    cust.tenantId,
+    "payment_gateway"
+  );
+  const eligibleAmount = payable.reduce(
+    (sum, item) =>
+      isDiscountEligibleTagihan(item)
+        ? sum + tagihanBalance(item)
+        : sum,
+    0
+  );
+  const gatewayDiscountTagihanIds = payable
+    .filter((item) => isDiscountEligibleTagihan(item))
+    .map((item) => item.id);
+  const gatewayDiscountAmount =
+    hasPaymentGatewayFeature && gatewayConfig?.isEnabled
+      ? calculateDiscount(
+          eligibleAmount,
+          gatewayConfig.diskonGatewayTipe,
+          gatewayConfig.diskonGatewayNilai
+        )
+      : 0;
+  const payableTotal = total - gatewayDiscountAmount;
 
   if (process.env.DUITKU_DRIVER === "real") {
-    if (!(await tenantHasSaasFeature(cust.tenantId, "payment_gateway"))) {
+    if (!hasPaymentGatewayFeature) {
       redirect(
         `/portal/tagihan?error=${encodeURIComponent(
           "Pembayaran online tidak tersedia di paket langganan ISP ini."
@@ -165,6 +193,26 @@ export async function payTagihanPortalAction(formData: FormData) {
         )}`
       );
     }
+    if (payableTotal === 0) {
+      try {
+        const result = await payTagihan({
+          tenantId: cust.tenantId,
+          pelangganId: cust.id,
+          selection,
+          metode: "Diskon payment gateway",
+          idempotencyKey,
+          gatewayDiscountAmount,
+          gatewayDiscountTagihanIds,
+        });
+        revalidatePath("/portal/tagihan");
+        revalidatePath("/portal");
+        redirect(`/portal/nota/${result.receiptId}?success=1`);
+      } catch (err) {
+        if (isNextRedirectError(err)) throw err;
+        const msg = err instanceof Error ? err.message : "Pembayaran gagal.";
+        redirect(`/portal/tagihan?error=${encodeURIComponent(msg)}`);
+      }
+    }
     const logId = newId("pgl");
     const orderId = `PAY-${logId}`;
     await db.insert(paymentGatewayLogs).values({
@@ -176,15 +224,17 @@ export async function payTagihanPortalAction(formData: FormData) {
         pelangganId: cust.id,
         selection,
         idempotencyKey,
+        gatewayDiscountAmount,
+        gatewayDiscountTagihanIds,
       }),
       duitkuOrderId: orderId,
       status: "pending",
-      amount: total,
+      amount: payableTotal,
     });
     const duitku = getDuitkuClient();
     const trx = await duitku.createTransaction({
       orderId,
-      amount: total,
+      amount: payableTotal,
       productName: `Tagihan ${payable.map((t) => t.periode).join(", ")}`,
       customerName: cust.nama,
       customerPhone: cust.noWa,
@@ -200,6 +250,8 @@ export async function payTagihanPortalAction(formData: FormData) {
       selection,
       metode,
       idempotencyKey,
+      gatewayDiscountAmount,
+      gatewayDiscountTagihanIds,
     });
     revalidatePath("/portal/tagihan");
     revalidatePath("/portal");

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { normalizePhone } from "@/lib/auth/otp";
 import { parseLocalDate } from "@/features/jobs/due-date";
+import type { DiscountType } from "@/features/billing/discounts";
 import {
   createPelanggan,
   deletePelangganRecords,
@@ -23,11 +24,27 @@ function num(v: FormDataEntryValue | null): number | null {
   return v === null || v === "" || Number.isNaN(n) ? null : n;
 }
 
+function parseDiscount(
+  formData: FormData
+): { diskonRegulerTipe: DiscountType; diskonRegulerNilai: number } {
+  const rawType = String(formData.get("diskonRegulerTipe") ?? "nominal");
+  if (rawType !== "nominal" && rawType !== "persen") {
+    throw new Error("Tipe diskon reguler tidak valid.");
+  }
+  const rawValue = String(formData.get("diskonRegulerNilai") ?? "0").trim();
+  const value = rawValue === "" ? 0 : Number(rawValue);
+  if (!Number.isSafeInteger(value) || value < 0 || (rawType === "persen" && value > 100)) {
+    throw new Error("Nilai diskon harus bilangan bulat positif; persentase maksimal 100%.");
+  }
+  return { diskonRegulerTipe: rawType, diskonRegulerNilai: value };
+}
+
 function parseInput(formData: FormData): PelangganInput {
   const tgl = String(formData.get("tglJatuhTempo") ?? "");
   const tglDaftarRaw = String(formData.get("tglDaftar") ?? "");
   const rawType = String(formData.get("connectionType") ?? "pppoe");
   const connectionType = rawType === "hotspot" ? "hotspot" : "pppoe";
+  const diskon = parseDiscount(formData);
   return {
     nama: String(formData.get("nama") ?? "").trim(),
     noWa: normalizePhone(String(formData.get("noWa") ?? "")),
@@ -44,6 +61,7 @@ function parseInput(formData: FormData): PelangganInput {
     odpPort: String(formData.get("odpPort") ?? "").trim() || null,
     tglDaftar: tglDaftarRaw ? (parseLocalDate(tglDaftarRaw) ?? new Date()) : new Date(),
     tglJatuhTempo: tgl ? parseLocalDate(tgl) : null,
+    ...diskon,
   };
 }
 
@@ -78,6 +96,9 @@ export async function updatePelangganAction(formData: FormData) {
     redirect(`/dashboard/pelanggan/${id}?error=${encodeURIComponent(msg)}`);
   }
   revalidatePath("/dashboard/pelanggan");
+  revalidatePath("/dashboard/tagihan");
+  revalidatePath(`/dashboard/tagihan/${id}`);
+  revalidatePath("/portal/tagihan");
   redirect("/dashboard/pelanggan");
 }
 

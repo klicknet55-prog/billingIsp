@@ -143,6 +143,13 @@ export async function notifyPaymentSuccess(input: {
   pelangganNama: string;
   noNota: string;
   total: number;
+  paidAt: Date;
+  paidItems: {
+    periode: string;
+    amount: number;
+    discountAmount?: number;
+    isArrears: boolean;
+  }[];
   receiptId?: string;
 }): Promise<void> {
   const title = "Pembayaran berhasil";
@@ -192,8 +199,8 @@ export async function notifyPaymentSuccess(input: {
     noNota: input.noNota,
     receiptId: input.receiptId,
     amount: input.total,
-    paidAt: new Date(),
-    title: input.noNota,
+    paidAt: input.paidAt,
+    paidItems: input.paidItems,
   });
 
   try {

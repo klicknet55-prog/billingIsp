@@ -79,6 +79,8 @@ export function IntegrasiPageClient({
     callbackUrl?: string | null;
     inquiryUrl?: string | null;
     paymentMethod?: string | null;
+    diskonGatewayTipe?: "nominal" | "persen";
+    diskonGatewayNilai?: number;
     isEnabled?: boolean;
     hasApiKey: boolean;
   };

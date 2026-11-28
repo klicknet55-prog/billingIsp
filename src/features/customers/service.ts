@@ -1,6 +1,6 @@
 import "server-only";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { databaseDriver, db } from "@/lib/db";
 import {
   invoices,
   packageTenants,
@@ -25,7 +25,13 @@ import { isMikrotikEmptyReplyError, isMikrotikTimeoutError } from "@/lib/integra
 import { createLogger } from "@/lib/logger";
 import { DEFAULT_BRAND_NAME } from "@/lib/site";
 import { newId } from "@/lib/utils";
-import { computeInitialDueDate } from "@/features/jobs/due-date";
+import {
+  addMonths,
+  computeInitialDueDate,
+  resolveActiveBillingPeriod,
+  startOfDay,
+} from "@/features/jobs/due-date";
+import { amountAfterDiscount, type DiscountType } from "@/features/billing/discounts";
 import { routerToCredentials } from "@/features/routers/service";
 import { assertPelangganOdpCapacity, assertPelangganOdpPort } from "@/features/odp/service";
 import { normalizeOdpPort } from "@/features/odp/utils";
@@ -106,6 +112,21 @@ export interface PelangganInput {
   odpPort?: string | null;
   tglDaftar?: Date | null;
   tglJatuhTempo?: Date | null;
+  diskonRegulerTipe?: DiscountType;
+  diskonRegulerNilai?: number;
+}
+
+function assertRegularDiscount(input: PelangganInput) {
+  const type = input.diskonRegulerTipe ?? "nominal";
+  const value = input.diskonRegulerNilai ?? 0;
+  if (
+    (type !== "nominal" && type !== "persen") ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    (type === "persen" && value > 100)
+  ) {
+    throw new Error("Nilai diskon reguler tidak valid.");
+  }
 }
 
 function assertConnectionCredentials(input: PelangganInput) {
@@ -206,6 +227,7 @@ export async function createPelanggan(
   createdBy: string
 ): Promise<CreatePelangganResult> {
   assertConnectionCredentials(input);
+  assertRegularDiscount(input);
   const aligned = await alignConnectionTypeWithPaket(tenantId, input);
   await assertPaketMatchesRouter(tenantId, aligned);
   // Enforce limit pelanggan sesuai paket SaaS tenant.
@@ -256,6 +278,8 @@ export async function createPelanggan(
         : null,
     tglDaftar,
     tglJatuhTempo,
+    diskonRegulerTipe: aligned.diskonRegulerTipe ?? "nominal",
+    diskonRegulerNilai: aligned.diskonRegulerNilai ?? 0,
     createdBy,
   });
 
@@ -285,6 +309,7 @@ export async function createPelanggan(
 
 export async function updatePelanggan(tenantId: string, id: string, input: PelangganInput) {
   assertConnectionCredentials(input);
+  assertRegularDiscount(input);
   const aligned = await alignConnectionTypeWithPaket(tenantId, input);
   await assertPaketMatchesRouter(tenantId, aligned);
   await assertPelangganOdpCapacity(tenantId, aligned.odpId, id);
@@ -294,29 +319,145 @@ export async function updatePelanggan(tenantId: string, id: string, input: Pelan
   const tglJatuhTempo =
     aligned.tglJatuhTempo ??
     (tglDaftar ? computeInitialDueDate(tglDaftar) : undefined);
-  await db
-    .update(pelanggan)
-    .set({
-      nama: aligned.nama,
-      noWa: aligned.noWa,
-      connectionType: aligned.connectionType,
-      connectionUsername: aligned.connectionUsername ?? null,
-      connectionPassword: aligned.connectionPassword ?? null,
-      alamat: aligned.alamat ?? null,
-      latitude: aligned.latitude ?? null,
-      longitude: aligned.longitude ?? null,
-      ipAddress: aligned.ipAddress ?? null,
-      paketInternetId: aligned.paketInternetId || null,
-      routerId: aligned.routerId || null,
-      odpId: aligned.odpId || null,
-      odpPort:
-        aligned.odpId && aligned.odpPort?.trim()
-          ? normalizeOdpPort(aligned.odpPort)
-          : null,
-      ...(tglDaftar ? { tglDaftar } : {}),
-      ...(tglJatuhTempo ? { tglJatuhTempo } : {}),
-    })
-    .where(and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, id)));
+  const current = await db.query.pelanggan.findFirst({
+    where: and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, id)),
+  });
+  if (!current) throw new Error("Pelanggan tidak ditemukan.");
+  const diskonRegulerTipe = aligned.diskonRegulerTipe ?? "nominal";
+  const diskonRegulerNilai = aligned.diskonRegulerNilai ?? 0;
+  const diskonChanged =
+    current.diskonRegulerTipe !== diskonRegulerTipe ||
+    current.diskonRegulerNilai !== diskonRegulerNilai;
+  const selectedPaket = aligned.paketInternetId
+    ? await db.query.paketInternet.findFirst({
+        where: and(
+          eq(paketInternet.tenantId, tenantId),
+          eq(paketInternet.id, aligned.paketInternetId)
+        ),
+        columns: { hargaBulanan: true },
+      })
+    : null;
+  const now = new Date();
+  const savedDueDate = tglJatuhTempo ?? current.tglJatuhTempo;
+  const savedRegistrationDate = tglDaftar ?? current.tglDaftar ?? current.createdAt;
+  const activePeriode = resolveActiveBillingPeriod(
+    savedRegistrationDate,
+    savedDueDate,
+    now
+  ).periode;
+  const updatedTagihanAmount =
+    selectedPaket &&
+    !(
+      savedDueDate &&
+      startOfDay(savedDueDate).getTime() < startOfDay(now).getTime()
+    )
+      ? amountAfterDiscount(
+          selectedPaket.hargaBulanan,
+          diskonRegulerTipe,
+          diskonRegulerNilai
+        )
+      : null;
+  const updatedTagihanDiscount =
+    selectedPaket && updatedTagihanAmount !== null
+        ? selectedPaket.hargaBulanan - updatedTagihanAmount
+        : null;
+  const customerUpdate = {
+    nama: aligned.nama,
+    noWa: aligned.noWa,
+    connectionType: aligned.connectionType,
+    connectionUsername: aligned.connectionUsername ?? null,
+    connectionPassword: aligned.connectionPassword ?? null,
+    alamat: aligned.alamat ?? null,
+    latitude: aligned.latitude ?? null,
+    longitude: aligned.longitude ?? null,
+    ipAddress: aligned.ipAddress ?? null,
+    paketInternetId: aligned.paketInternetId || null,
+    routerId: aligned.routerId || null,
+    odpId: aligned.odpId || null,
+    odpPort:
+      aligned.odpId && aligned.odpPort?.trim()
+        ? normalizeOdpPort(aligned.odpPort)
+        : null,
+    ...(tglDaftar ? { tglDaftar } : {}),
+    ...(tglJatuhTempo ? { tglJatuhTempo } : {}),
+    diskonRegulerTipe,
+    diskonRegulerNilai,
+  };
+  const customerWhere = and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, id));
+
+  if (databaseDriver === "sqlite") {
+    db.transaction((tx) => {
+      tx.update(pelanggan).set(customerUpdate).where(customerWhere).run();
+
+      if (diskonChanged && updatedTagihanAmount !== null) {
+        const updatedTagihan = tx
+          .update(tagihan)
+          .set({
+            amount: updatedTagihanAmount,
+            diskonReguler: updatedTagihanDiscount ?? 0,
+            ...(updatedTagihanAmount === 0
+              ? { status: "paid" as const, paidAt: now, metodeBayar: "Diskon reguler" }
+              : {}),
+          })
+          .where(
+            and(
+              eq(tagihan.tenantId, tenantId),
+              eq(tagihan.pelangganId, id),
+              eq(tagihan.periode, activePeriode),
+              eq(tagihan.status, "open"),
+              eq(tagihan.amountPaid, 0),
+              gte(tagihan.dueDate, startOfDay(now))
+            )
+          )
+          .returning({ id: tagihan.id })
+          .all();
+
+        if (updatedTagihanAmount === 0 && updatedTagihan.length > 0) {
+          const anchor = savedDueDate ?? savedRegistrationDate;
+          tx
+            .update(pelanggan)
+            .set({ tglJatuhTempo: addMonths(anchor, 1) })
+            .where(customerWhere)
+            .run();
+        }
+      }
+    });
+  } else {
+    await db.transaction(async (tx) => {
+      await tx.update(pelanggan).set(customerUpdate).where(customerWhere);
+
+      if (diskonChanged && updatedTagihanAmount !== null) {
+        const updatedTagihan = await tx
+          .update(tagihan)
+          .set({
+            amount: updatedTagihanAmount,
+            diskonReguler: updatedTagihanDiscount ?? 0,
+            ...(updatedTagihanAmount === 0
+              ? { status: "paid" as const, paidAt: now, metodeBayar: "Diskon reguler" }
+              : {}),
+          })
+          .where(
+            and(
+              eq(tagihan.tenantId, tenantId),
+              eq(tagihan.pelangganId, id),
+              eq(tagihan.periode, activePeriode),
+              eq(tagihan.status, "open"),
+              eq(tagihan.amountPaid, 0),
+              gte(tagihan.dueDate, startOfDay(now))
+            )
+          )
+          .returning({ id: tagihan.id });
+
+        if (updatedTagihanAmount === 0 && updatedTagihan.length > 0) {
+          const anchor = savedDueDate ?? savedRegistrationDate;
+          await tx
+            .update(pelanggan)
+            .set({ tglJatuhTempo: addMonths(anchor, 1) })
+            .where(customerWhere);
+        }
+      }
+    });
+  }
 }
 
 export interface DeletePelangganStats {

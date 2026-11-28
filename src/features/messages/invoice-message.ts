@@ -2,12 +2,14 @@ import "server-only";
 import {
   buildPelangganContext,
   buildTagihanCronContext,
+  formatTunggakanLabel,
 } from "@/features/messages/context";
 import { renderTemplate } from "@/features/messages/render";
 import { getTemplateBody } from "@/features/messages/templates";
 import type { TenantTemplateKey } from "@/features/messages/types";
 import { tagihanBalance } from "@/features/billing/tagihan-balance";
-import { formatDate, formatRupiah } from "@/lib/utils";
+import { formatDate, formatRupiah, formatTime } from "@/lib/utils";
+import { formatTagihanPeriode } from "@/features/billing/format-periode";
 
 export type InvoiceCronKind =
   | "new"
@@ -60,8 +62,13 @@ export async function formatPaymentSuccessMessageFromTemplate(
     noNota?: string;
     receiptId?: string;
     amount: number;
-    paidAt?: Date;
-    title?: string;
+    paidAt: Date;
+    paidItems: {
+      periode: string;
+      amount: number;
+      discountAmount?: number;
+      isArrears: boolean;
+    }[];
   }
 ): Promise<string> {
   const body = await getTemplateBody("tenant", "payment_success", tenantId);
@@ -72,14 +79,23 @@ export async function formatPaymentSuccessMessageFromTemplate(
     : baseUrl
       ? `${baseUrl}/portal/tagihan`
       : "/portal/tagihan";
+  const periods = [...new Set(parts.paidItems.map((item) => item.periode))];
+  const arrearsPaid = parts.paidItems
+    .filter((item) => item.isArrears)
+    .map(({ periode, amount }) => ({ periode, amount }));
 
   return renderTemplate(body, {
     ...vars,
-    tagihan: parts.title ?? vars.tagihan,
+    tagihan: periods.length ? periods.map(formatTagihanPeriode).join(", ") : "-",
+    tunggakan: arrearsPaid.length ? formatTunggakanLabel(arrearsPaid) : "Tidak ada",
     jumlah_tagihan: formatRupiah(parts.amount),
+    diskon: formatRupiah(
+      parts.paidItems.reduce((sum, item) => sum + (item.discountAmount ?? 0), 0)
+    ),
     link_nota: noteUrl,
     no_invoice: parts.noNota ?? vars.no_invoice,
-    jatuh_tempo: parts.paidAt ? formatDate(parts.paidAt) : vars.jatuh_tempo,
+    tanggal_pembayaran: formatDate(parts.paidAt),
+    jam_pembayaran: formatTime(parts.paidAt),
   });
 }
 

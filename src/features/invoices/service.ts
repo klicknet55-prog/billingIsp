@@ -245,9 +245,10 @@ export async function markInvoicePaid(
     }
   }
 
+  const paidAt = new Date();
   await db
     .update(invoices)
-    .set({ status: "paid", tglLunas: new Date(), metodeBayar: metode })
+    .set({ status: "paid", tglLunas: paidAt, metodeBayar: metode })
     .where(and(eq(invoices.tenantId, tenantId), eq(invoices.id, invoiceId)));
 
   await db.insert(paymentGatewayLogs).values({
@@ -279,6 +280,12 @@ export async function markInvoicePaid(
     }))?.nama ?? "Pelanggan",
     noNota: inv.noInvoice,
     total: inv.totalTagihan,
+    paidAt,
+    paidItems: (inv.lineItems ?? []).map((item) => ({
+      periode: item.periode,
+      amount: item.amount,
+      isArrears: item.label.toLowerCase().includes("tunggakan"),
+    })),
     receiptId: inv.id,
   });
 

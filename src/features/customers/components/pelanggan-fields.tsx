@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { availableOdpPorts, normalizeOdpPort } from "@/features/odp/utils";
 import type { OdpFormOption } from "@/features/odp/types";
 import type { Pelanggan } from "@/lib/db/schema";
+import { getZonedParts } from "@/lib/app-timezone";
 
 interface RouterOption {
   id: string;
@@ -23,7 +24,8 @@ interface PaketOption {
 
 function dateValue(d: Date | null | undefined): string {
   if (!d) return "";
-  return new Date(d).toISOString().slice(0, 10);
+  const { year, month, day } = getZonedParts(new Date(d));
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 export function PelangganFields({
@@ -40,6 +42,9 @@ export function PelangganFields({
   const [routerId, setRouterId] = useState(defaults?.routerId ?? "");
   const [paketId, setPaketId] = useState(defaults?.paketInternetId ?? "");
   const [odpId, setOdpId] = useState(defaults?.odpId ?? "");
+  const [diskonRegulerTipe, setDiskonRegulerTipe] = useState(
+    defaults?.diskonRegulerTipe ?? "nominal"
+  );
   const [odpPort, setOdpPort] = useState(
     defaults?.odpPort ? normalizeOdpPort(defaults.odpPort) : ""
   );
@@ -159,6 +164,37 @@ export function PelangganFields({
       <div className="space-y-2 sm:col-span-2">
         <Label htmlFor="alamat">Alamat</Label>
         <Input id="alamat" name="alamat" defaultValue={defaults?.alamat ?? ""} />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="diskonRegulerTipe">Jenis diskon reguler</Label>
+        <Select
+          id="diskonRegulerTipe"
+          name="diskonRegulerTipe"
+          value={diskonRegulerTipe}
+          onChange={(e) => setDiskonRegulerTipe(e.target.value as typeof diskonRegulerTipe)}
+        >
+          <option value="nominal">Nominal (Rp)</option>
+          <option value="persen">Persentase (%)</option>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="diskonRegulerNilai">
+          Nilai diskon reguler ({diskonRegulerTipe === "persen" ? "%" : "Rp"})
+        </Label>
+        <Input
+          id="diskonRegulerNilai"
+          name="diskonRegulerNilai"
+          type="number"
+          min={0}
+          max={diskonRegulerTipe === "persen" ? 100 : undefined}
+          step={1}
+          defaultValue={defaults?.diskonRegulerNilai ?? 0}
+          required
+        />
+        <p className="text-xs text-muted-foreground">
+          Berlaku untuk tagihan berjalan yang belum terlambat; tunggakan dan tagihan yang sudah
+          dibayar sebagian tidak mendapat diskon.
+        </p>
       </div>
       <div className="space-y-2">
         <Label htmlFor="odpId">ODP</Label>

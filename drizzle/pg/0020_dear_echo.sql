@@ -1,0 +1,1 @@
+ALTER TABLE "tagihan" ADD COLUMN "diskon_reguler" integer DEFAULT 0 NOT NULL;
