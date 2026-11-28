@@ -35,6 +35,19 @@ export function formatDate(value: Date | number | string | null | undefined): st
   }).format(d);
 }
 
+/** Format jam di zona waktu aplikasi (`APP_TIMEZONE`). */
+export function formatTime(value: Date | number | string | null | undefined): string {
+  if (!value) return "-";
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: getAppTimeZone(),
+  }).format(d);
+}
+
 /** Periode tagihan untuk placeholder [[tagihan]] — contoh: Juni 2026 */
 export function formatBillingPeriod(value: Date | number | string | null | undefined): string {
   if (!value) return "-";
