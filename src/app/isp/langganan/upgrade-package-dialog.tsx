@@ -25,10 +25,12 @@ export function UpgradePackageDialog({
   packages,
   currentPackageId,
   currentBillingPeriod,
+  currentPackagePrice,
 }: {
   packages: PackageOption[];
   currentPackageId?: string;
   currentBillingPeriod?: BillingPeriod;
+  currentPackagePrice?: number;
 }) {
   const [packageId, setPackageId] = useState(currentPackageId ?? packages[0]?.id ?? "");
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(currentBillingPeriod ?? "monthly");
@@ -39,12 +41,14 @@ export function UpgradePackageDialog({
   const sameAsCurrent =
     !!currentPackageId &&
     currentPackageId === packageId &&
-    currentBillingPeriod === effectiveBillingPeriod;
+    selectedIsFree;
+  const isDowngrade = (pkg: PackageOption) =>
+    currentPackagePrice !== undefined && pkg.hargaBulanan < currentPackagePrice;
 
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="packageId">Pilih Paket Baru</Label>
+        <Label htmlFor="packageId">Pilih Paket atau Perpanjang Paket Saat Ini</Label>
         <Select
           id="packageId"
           name="packageId"
@@ -58,8 +62,9 @@ export function UpgradePackageDialog({
           required
         >
           {packages.map((pkg) => (
-            <option key={pkg.id} value={pkg.id}>
+            <option key={pkg.id} value={pkg.id} disabled={isDowngrade(pkg)}>
               {pkg.nama} - {formatRupiah(pkg.hargaBulanan)}/bulan
+              {isDowngrade(pkg) ? " (downgrade tidak tersedia)" : ""}
             </option>
           ))}
         </Select>
@@ -87,12 +92,12 @@ export function UpgradePackageDialog({
 
       <Dialog
         trigger={
-          <Button type="button" disabled={!selected || sameAsCurrent}>
-            Konfirmasi Upgrade
+          <Button type="button" disabled={!selected || sameAsCurrent || isDowngrade(selected)}>
+            Konfirmasi
           </Button>
         }
-        title="Konfirmasi Upgrade Paket"
-        description="Perubahan paket akan diproses setelah pembayaran berhasil."
+        title="Konfirmasi Paket Langganan"
+        description="Upgrade atau perpanjangan akan diproses setelah pembayaran berhasil."
       >
         {(close) => (
           <form action={changeSubscriptionPackageAction} className="space-y-4">
@@ -102,9 +107,14 @@ export function UpgradePackageDialog({
             <div className="rounded-md border bg-muted/30 p-3 text-sm">
               <div className="font-medium">{selected?.nama ?? "-"}</div>
               <div className="text-muted-foreground">
-                Tagihan upgrade: {selected ? formatRupiah(amount) : "-"} /{" "}
+                Tagihan: {selected ? formatRupiah(amount) : "-"} /{" "}
                 {effectiveBillingPeriod === "yearly" ? "tahun" : "bulan"}
               </div>
+              {selected?.id === currentPackageId && !selectedIsFree && (
+                <div className="text-muted-foreground">
+                  Jika langganan masih aktif, durasi perpanjangan ditambahkan setelah tanggal akhir saat ini.
+                </div>
+              )}
               {selectedIsFree && (
                 <div className="text-muted-foreground">Khusus paket Free hanya berlaku 1 bulan.</div>
               )}
@@ -123,14 +133,21 @@ export function UpgradePackageDialog({
               <Button type="button" variant="outline" onClick={close}>
                 Batal
               </Button>
-              <Button type="submit">Bayar & Upgrade</Button>
+              <Button type="submit">
+                Bayar & {selected?.id === currentPackageId ? "Perpanjang" : "Upgrade"}
+              </Button>
             </div>
           </form>
         )}
       </Dialog>
       {sameAsCurrent && (
         <p className="text-xs text-muted-foreground">
-          Pilih paket atau periode yang berbeda dari langganan aktif saat ini.
+          Paket Free tidak dapat diperpanjang dari sini. Gunakan opsi perpanjangan via donasi.
+        </p>
+      )}
+      {selected && isDowngrade(selected) && (
+        <p className="text-xs text-muted-foreground">
+          Downgrade ke paket dengan harga bulanan lebih rendah tidak tersedia.
         </p>
       )}
     </div>

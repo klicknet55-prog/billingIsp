@@ -27,12 +27,14 @@ export function RegisterForm({
   pkg,
   billingPeriod,
   referralCode = "",
+  salesCode = "",
   tcTitle,
   tcContent,
 }: {
   pkg: RegisterPkg;
   billingPeriod: BillingPeriod;
   referralCode?: string;
+  salesCode?: string;
   tcTitle: string;
   tcContent: string;
 }) {
@@ -131,6 +133,25 @@ export function RegisterForm({
               id="referralCode"
               name="referralCode"
               placeholder="NM-XXXXXX"
+              autoCapitalize="characters"
+            />
+          </div>
+        )}
+
+        {salesCode ? (
+          <>
+            <input type="hidden" name="salesCode" value={salesCode} />
+            <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-primary">
+              Kode sales <strong>{salesCode}</strong> akan dicatat pada pendaftaran.
+            </p>
+          </>
+        ) : (
+          <div className="space-y-2">
+            <Label htmlFor="salesCode">Kode sales (opsional)</Label>
+            <Input
+              id="salesCode"
+              name="salesCode"
+              placeholder="SA-XXXXXX"
               autoCapitalize="characters"
             />
           </div>

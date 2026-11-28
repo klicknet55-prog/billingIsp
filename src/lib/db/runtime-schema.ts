@@ -192,9 +192,12 @@ export function applyAppSchemaMigrations(
         kind TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'open',
         receipt_id TEXT REFERENCES invoice(id),
+        amount_paid INTEGER NOT NULL DEFAULT 0,
         pre_due_reminded_at INTEGER,
         paid_at INTEGER,
         metode_bayar TEXT,
+        dunning_step2_at INTEGER,
+        dunning_final_at INTEGER,
         created_at INTEGER NOT NULL DEFAULT (unixepoch())
       );
       CREATE UNIQUE INDEX IF NOT EXISTS tagihan_tenant_pelanggan_periode ON tagihan(tenant_id, pelanggan_id, periode);

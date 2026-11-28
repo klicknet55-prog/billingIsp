@@ -6,6 +6,12 @@ import {
   applyReferralReward,
   recordReferralAtRegistration,
 } from "@/features/referrals/service";
+import {
+  assignTenantToSales,
+  getActiveSalesByReferralCode,
+  getSalesCommissionSnapshotForTenant,
+  recordSalesCommissionForPayment,
+} from "@/features/sales/service";
 import { assertTenantRegisterPhoneAvailable } from "./register-phone";
 import { db } from "@/lib/db";
 import {
@@ -173,8 +179,10 @@ export async function logSaasTransaction(input: {
   amount: number;
   paymentMethod?: string | null;
 }) {
+  const salesSnapshot = await getSalesCommissionSnapshotForTenant(input.tenantId);
+  const paymentLogId = newId("pgl");
   await db.insert(paymentGatewayLogs).values({
-    id: newId("pgl"),
+    id: paymentLogId,
     tenantId: input.tenantId,
     referenceType: "subscription",
     referenceId: input.referenceId,
@@ -182,7 +190,12 @@ export async function logSaasTransaction(input: {
     status: input.status,
     amount: input.amount,
     paymentMethod: input.paymentMethod ?? null,
+    salesUserId: salesSnapshot?.salesUserId ?? null,
+    commissionRateBps: salesSnapshot?.commissionRateBps ?? null,
   });
+  if (input.status === "success") {
+    await recordSalesCommissionForPayment(paymentLogId);
+  }
 }
 
 export interface TenantQuotaSnapshot {
@@ -320,13 +333,14 @@ export async function listActiveSaasPackages() {
 }
 
 /**
- * Upgrade/downgrade paket langganan tenant.
- * Untuk mode mock perpindahan paket dilakukan langsung saat disubmit.
+ * Upgrade atau perpanjang paket langganan tenant.
+ * Paket yang lebih murah dan perpanjangan paket Free melalui pembayaran ditolak.
  */
 export async function changeTenantSubscriptionPackage(
   tenantId: string,
   packageId: string,
-  billingPeriod: BillingPeriod
+  billingPeriod: BillingPeriod,
+  orderId?: string
 ) {
   const pkg = await db.query.packageTenants.findFirst({
     where: and(eq(packageTenants.id, packageId), eq(packageTenants.isActive, true)),
@@ -334,19 +348,48 @@ export async function changeTenantSubscriptionPackage(
   if (!pkg) throw new Error("Paket tujuan tidak ditemukan atau tidak aktif.");
   const effectivePeriod = normalizeSaasBillingPeriod(pkg, billingPeriod);
 
+  const latestSub = await db.query.subscriptions.findFirst({
+    where: eq(subscriptions.tenantId, tenantId),
+    orderBy: [desc(subscriptions.mulai)],
+  });
+  const currentPkg = latestSub
+    ? await db.query.packageTenants.findFirst({
+        where: eq(packageTenants.id, latestSub.packageTenantId),
+      })
+    : null;
+  if (currentPkg && pkg.hargaBulanan < currentPkg.hargaBulanan) {
+    throw new Error("Downgrade ke paket dengan harga bulanan lebih rendah tidak tersedia.");
+  }
+  if (currentPkg?.id === pkg.id && pkg.hargaBulanan <= 0) {
+    throw new Error("Paket Free tidak dapat diperpanjang melalui pembayaran paket.");
+  }
+
+  const paymentLog = orderId
+    ? await db.query.paymentGatewayLogs.findFirst({
+        where: eq(paymentGatewayLogs.duitkuOrderId, orderId),
+      })
+    : null;
+  if (paymentLog?.referenceId.endsWith(":applied")) return;
+
   const activeSub = await db.query.subscriptions.findFirst({
     where: and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.status, "active")),
     orderBy: [desc(subscriptions.mulai)],
   });
 
   if (activeSub) {
+    const now = new Date();
+    const isRenewal = activeSub.packageTenantId === pkg.id;
+    const endBase = activeSub.akhir > now ? activeSub.akhir : now;
+    const endDate = isRenewal
+      ? new Date(endBase.getTime() + SUBSCRIPTION_DURATION_DAYS[effectivePeriod] * 24 * 60 * 60 * 1000)
+      : getSubscriptionEndDate(effectivePeriod);
     await db
       .update(subscriptions)
       .set({
         packageTenantId: pkg.id,
         billingPeriod: effectivePeriod,
-        mulai: new Date(),
-        akhir: getSubscriptionEndDate(effectivePeriod),
+        mulai: isRenewal ? activeSub.mulai : now,
+        akhir: endDate,
         status: "active",
         remind7dAt: null,
         remind1dAt: null,
@@ -364,8 +407,16 @@ export async function changeTenantSubscriptionPackage(
     });
   }
 
+  if (paymentLog) {
+    await db
+      .update(paymentGatewayLogs)
+      .set({ referenceId: `${paymentLog.referenceId}:applied` })
+      .where(eq(paymentGatewayLogs.id, paymentLog.id));
+  }
   await db.update(tenants).set({ status: "active" }).where(eq(tenants.id, tenantId));
-  log.info(`Tenant ${tenantId} pindah paket -> ${pkg.nama} (${effectivePeriod})`);
+  log.info(
+    `Tenant ${tenantId} ${currentPkg?.id === pkg.id ? "memperpanjang" : "pindah paket"} -> ${pkg.nama} (${effectivePeriod})`
+  );
 }
 
 export interface RegisterTenantInput {
@@ -378,6 +429,7 @@ export interface RegisterTenantInput {
   packageId: string;
   billingPeriod: BillingPeriod;
   referralCode?: string;
+  salesCode?: string;
 }
 
 type RegisterTenantResult =
@@ -412,6 +464,10 @@ export async function registerTenant(
     where: and(eq(packageTenants.id, input.packageId), eq(packageTenants.isActive, true)),
   });
   if (!pkg) return { error: "Paket tidak ditemukan atau tidak aktif." };
+
+  const salesCode = input.salesCode?.trim();
+  const salesReferral = salesCode ? await getActiveSalesByReferralCode(salesCode) : null;
+  if (salesCode && !salesReferral) return { error: "Kode sales tidak valid atau tidak aktif." };
 
   const tenantId = newId("tnt");
   const ownerId = newId("usr");
@@ -487,7 +543,17 @@ export async function registerTenant(
       status: "success",
       amount: 0,
       paymentMethod: "FREE",
+      salesUserId: salesReferral?.userId ?? null,
+      commissionRateBps: salesReferral?.commissionRateBps ?? null,
     });
+    if (salesReferral) {
+      await assignTenantToSales({
+        tenantId,
+        salesUserId: salesReferral.userId,
+        changedBy: null,
+        source: "referral_code",
+      });
+    }
     await notifyNewTenantWelcome({ ...tenant, status: "active" }, owner);
     if (referralCode) await applyReferralReward(tenantId);
     return { tenant: { ...tenant, status: "active" }, owner };
@@ -522,7 +588,17 @@ export async function registerTenant(
       status: "pending",
       amount,
       paymentMethod: process.env.DUITKU_PAYMENT_METHOD ?? null,
+      salesUserId: salesReferral?.userId ?? null,
+      commissionRateBps: salesReferral?.commissionRateBps ?? null,
     });
+    if (salesReferral) {
+      await assignTenantToSales({
+        tenantId,
+        salesUserId: salesReferral.userId,
+        changedBy: null,
+        source: "referral_code",
+      });
+    }
     log.info(`Tenant pending payment: ${domain}`);
     return { checkoutUrl: trx.paymentUrl };
   }
@@ -538,7 +614,23 @@ export async function registerTenant(
     status: paid.status,
     amount: paid.amount,
     paymentMethod: paid.paymentMethod,
+    salesUserId: salesReferral?.userId ?? null,
+    commissionRateBps: salesReferral?.commissionRateBps ?? null,
   });
+  if (paid.status === "success") {
+    const paidLog = await db.query.paymentGatewayLogs.findFirst({
+      where: eq(paymentGatewayLogs.duitkuOrderId, orderId),
+    });
+    if (paidLog) await recordSalesCommissionForPayment(paidLog.id);
+  }
+  if (salesReferral) {
+    await assignTenantToSales({
+      tenantId,
+      salesUserId: salesReferral.userId,
+      changedBy: null,
+      source: "referral_code",
+    });
+  }
 
   log.info(`Tenant baru terdaftar: ${domain}`);
   await notifyNewTenantWelcome(tenant, owner);

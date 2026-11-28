@@ -153,6 +153,7 @@ export async function requirePelanggan(): Promise<Pelanggan> {
 /** Helper: arahkan user ke dashboard sesuai role-nya. */
 export function dashboardPathForRole(role: StaffRole): string {
   if (role === "superadmin") return "/superadmin";
+  if (role === "sales") return "/sales";
   if (role === "kolektor") return "/kolektor";
   return "/dashboard";
 }

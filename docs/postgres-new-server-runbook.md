@@ -94,11 +94,11 @@ WHATSAPP_DRIVER=real
 
 ```bash
 npm ci --include=dev
-npm run db:migrate:pg          # Drizzle migrations ke Postgres
+npm run db:migrate              # Pilih migrasi PostgreSQL/SQLite sesuai DATABASE_DRIVER
 npm run build
 ```
 
-> SQLite memakai `db:ensure-schema`; Postgres memakai **migrations formal** (`drizzle/pg/`).
+> `db:migrate` menjadi satu perintah migrasi untuk deployment: SQLite menjalankan schema ensure yang idempotent, sedangkan Postgres memakai **migrations formal** (`drizzle/pg/`). Untuk menjalankan migrasi PostgreSQL langsung, `npm run db:migrate:pg` tetap tersedia.
 
 ---
 
@@ -180,5 +180,5 @@ pm2 save && pm2 startup
 ## Server lama — yang **tidak** diubah
 
 - Tetap `DATABASE_DRIVER=sqlite` atau kosong (default sqlite)
-- Deploy rutin (`git pull`, `db:ensure-schema`, `build`, `pm2 restart`) seperti biasa
+- Deploy rutin (`git pull`, `db:migrate`, `build`, `pm2 restart`) seperti biasa
 - Jangan install PostgreSQL di server lama kecuali untuk tes lokal

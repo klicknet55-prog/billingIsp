@@ -9,7 +9,7 @@ import { getWhatsAppClient } from "@/lib/integrations/whatsapp";
 import { newId } from "@/lib/utils";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
-const STAFF_ROLES = ["owner", "admin", "kolektor", "teknisi"] as const;
+const STAFF_ROLES = ["owner", "admin", "kolektor", "teknisi", "sales"] as const;
 
 export async function requestPasswordReset(emailRaw: string): Promise<{ ok: true } | { error: string }> {
   const email = emailRaw.toLowerCase().trim();

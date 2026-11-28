@@ -16,12 +16,18 @@ import { normalizeBillingPeriod, normalizeRegisterPkg } from "../shared";
 export default async function RegisterTenantFormPage({
   searchParams,
 }: {
-  searchParams: Promise<{ packageId?: string; billingPeriod?: string; ref?: string }>;
+  searchParams: Promise<{
+    packageId?: string;
+    billingPeriod?: string;
+    ref?: string;
+    sales?: string;
+  }>;
 }) {
   const qs = await searchParams;
   const packageId = qs.packageId?.trim() ?? "";
   if (!packageId) notFound();
   const referralCode = qs.ref?.trim().toUpperCase() ?? "";
+  const salesCode = qs.sales?.trim().toUpperCase() ?? "";
 
   const [packages, settings] = await Promise.all([
     listActiveSaasPackages(),
@@ -55,6 +61,7 @@ export default async function RegisterTenantFormPage({
           pkg={selected}
           billingPeriod={billingPeriod}
           referralCode={referralCode}
+          salesCode={salesCode}
           tcTitle={settings.tcTitle}
           tcContent={settings.tcContent}
         />

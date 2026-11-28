@@ -69,6 +69,7 @@ export async function registerTenantFormAction(
     billingPeriod:
       String(formData.get("billingPeriod") ?? "monthly") === "yearly" ? "yearly" : "monthly",
     referralCode: String(formData.get("referralCode") ?? "").trim() || undefined,
+    salesCode: String(formData.get("salesCode") ?? "").trim() || undefined,
   });
 
   if ("error" in result) return { error: result.error };

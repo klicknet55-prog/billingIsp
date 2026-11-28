@@ -76,6 +76,7 @@ export async function registerTenantAction(
     password: String(formData.get("password") ?? ""),
     packageId: String(formData.get("packageId") ?? ""),
     billingPeriod: String(formData.get("billingPeriod") ?? "monthly") === "yearly" ? "yearly" : "monthly",
+    salesCode: String(formData.get("salesCode") ?? "").trim() || undefined,
   });
   if ("error" in result) return { error: result.error };
   if ("checkoutUrl" in result) {
@@ -141,19 +142,20 @@ export async function changeSubscriptionPackageAction(formData: FormData) {
     const allPackages = await listActiveSaasPackages();
     const nextPkg = allPackages.find((p) => p.id === packageId);
     if (!nextPkg) throw new Error("Paket tujuan tidak ditemukan.");
-    const effectiveBillingPeriod = normalizeSaasBillingPeriod(nextPkg, billingPeriod);
-    if (current && current.packageId === nextPkg.id) {
-      if (current.billingPeriod === effectiveBillingPeriod) {
-        throw new Error("Paket dan periode yang dipilih sama dengan langganan aktif saat ini.");
-      }
+    if (current && nextPkg.hargaBulanan < current.packagePrice) {
+      throw new Error("Downgrade ke paket dengan harga bulanan lebih rendah tidak tersedia.");
     }
+    if (current?.packageId === nextPkg.id && nextPkg.hargaBulanan <= 0) {
+      throw new Error("Paket Free tidak dapat diperpanjang melalui pembayaran paket.");
+    }
+    const effectiveBillingPeriod = normalizeSaasBillingPeriod(nextPkg, billingPeriod);
     const amount = calculateSaasPackageAmount(nextPkg, effectiveBillingPeriod);
     const orderId = `SUP-${newId("upg")}`;
     const duitku = getDuitkuClient();
     const trx = await duitku.createTransaction({
       orderId,
       amount,
-      productName: `Upgrade paket ${nextPkg.nama} ${effectiveBillingPeriod === "yearly" ? "Tahunan" : "Bulanan"}`,
+      productName: `${current?.packageId === nextPkg.id ? "Perpanjangan" : "Upgrade"} paket ${nextPkg.nama} ${effectiveBillingPeriod === "yearly" ? "Tahunan" : "Bulanan"}`,
       customerName: user.nama,
       tenantId,
     });

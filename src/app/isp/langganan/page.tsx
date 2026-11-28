@@ -39,7 +39,7 @@ export default async function SubscriptionPage({
     <>
       <PageHeader
         title="Langganan SaaS"
-        description="Lihat status paket aktif dan lakukan upgrade paket berlangganan."
+        description="Lihat status langganan, upgrade paket, atau perpanjang paket berbayar yang sedang digunakan."
         action={
           <Button asChild variant="outline" size="sm">
             <Link href="/dashboard/referral">Program Referral</Link>
@@ -104,13 +104,14 @@ export default async function SubscriptionPage({
 
         <Card>
           <CardHeader>
-            <CardTitle>Upgrade Paket</CardTitle>
+            <CardTitle>Upgrade atau Perpanjang Paket</CardTitle>
           </CardHeader>
           <CardContent>
             <UpgradePackageDialog
               packages={packages}
               currentPackageId={current?.packageId}
               currentBillingPeriod={current?.billingPeriod}
+              currentPackagePrice={current?.packagePrice}
             />
           </CardContent>
         </Card>

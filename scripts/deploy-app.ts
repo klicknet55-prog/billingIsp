@@ -286,13 +286,8 @@ async function main() {
     await log("npm ci selesai");
 
     await setStep(state, "db_ensure_schema", "running");
-    if (isPostgresDriver()) {
-      run("npm run db:migrate:pg");
-      await log("db:migrate:pg selesai (PostgreSQL)");
-    } else {
-      run(`${process.execPath} --env-file=.env --import tsx src/lib/db/ensure-schema.ts`);
-      await log("db:ensure-schema selesai (SQLite)");
-    }
+    run("npm run db:migrate");
+    await log(`db:migrate selesai (${isPostgresDriver() ? "PostgreSQL" : "SQLite"})`);
 
     await setStep(state, "db_ensure_schema", "ok");
 

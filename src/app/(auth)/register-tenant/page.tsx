@@ -12,10 +12,11 @@ import { normalizeRegisterPkg } from "./shared";
 export default async function RegisterTenantPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ref?: string }>;
+  searchParams: Promise<{ ref?: string; sales?: string }>;
 }) {
   const qs = await searchParams;
   const referralCode = qs.ref?.trim().toUpperCase() ?? "";
+  const salesCode = qs.sales?.trim().toUpperCase() ?? "";
   const packages = await listActiveSaasPackages();
   const mapped = packages.map(normalizeRegisterPkg);
 
@@ -33,7 +34,12 @@ export default async function RegisterTenantPage({
             Anda diajak dengan kode referral <strong>{referralCode}</strong>.
           </p>
         )}
-        <PackageList packages={mapped} referralCode={referralCode} />
+        {salesCode && (
+          <p className="mb-4 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-primary">
+            Anda mendaftar melalui sales dengan kode <strong>{salesCode}</strong>.
+          </p>
+        )}
+        <PackageList packages={mapped} referralCode={referralCode} salesCode={salesCode} />
       </CardContent>
     </Card>
   );

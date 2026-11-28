@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { changeTenantSubscriptionPackage } from "@/features/tenants/service";
 import { notifyNewTenantWelcome } from "@/features/tenants/welcome";
 import { applyReferralReward } from "@/features/referrals/service";
+import { recordSalesCommissionForPayment } from "@/features/sales/service";
 import { finalizeCommunityDonation } from "@/features/community-donation/service";
 import { payTagihan } from "@/features/billing/payment-service";
 import type { PaymentSelection } from "@/features/billing/tagihan-service";
@@ -82,6 +83,8 @@ export async function POST(req: Request) {
     return new Response("OK", { status: 200 });
   }
 
+  if (txLog) await recordSalesCommissionForPayment(txLog.id);
+
   if (result.orderId.startsWith("REN-")) {
     const { finalizeFreePackageRenewal } = await import("@/features/saas-renewal/service");
     await finalizeFreePackageRenewal(result.orderId, result.paymentMethod || "Duitku");
@@ -118,6 +121,8 @@ export async function POST(req: Request) {
             selection: meta.selection,
             metode: result.paymentMethod || "Duitku",
             idempotencyKey: meta.idempotencyKey,
+            gatewayDiscountAmount: meta.gatewayDiscountAmount ?? 0,
+            gatewayDiscountTagihanIds: meta.gatewayDiscountTagihanIds,
           });
         }
       } catch (err) {
@@ -154,7 +159,7 @@ export async function POST(req: Request) {
     const billingPeriod = upgradeRef[1] === "yearly" ? "yearly" : "monthly";
     const tenantId = txLog?.tenantId ?? "";
     if (tenantId && packageId) {
-      await changeTenantSubscriptionPackage(tenantId, packageId, billingPeriod);
+      await changeTenantSubscriptionPackage(tenantId, packageId, billingPeriod, result.orderId);
     }
   } else if (result.orderId.startsWith("DON-")) {
     await finalizeCommunityDonation(result.orderId, result.paymentMethod || "Duitku");

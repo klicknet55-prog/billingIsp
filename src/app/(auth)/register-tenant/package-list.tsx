@@ -15,9 +15,11 @@ import {
 export function PackageList({
   packages,
   referralCode = "",
+  salesCode = "",
 }: {
   packages: RegisterPkg[];
   referralCode?: string;
+  salesCode?: string;
 }) {
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>("monthly");
 
@@ -62,7 +64,8 @@ export function PackageList({
           const refQuery = referralCode
             ? `&ref=${encodeURIComponent(referralCode)}`
             : "";
-          const href = `/register-tenant/daftar?packageId=${encodeURIComponent(p.id)}&billingPeriod=${period}${refQuery}`;
+          const salesQuery = salesCode ? `&sales=${encodeURIComponent(salesCode)}` : "";
+          const href = `/register-tenant/daftar?packageId=${encodeURIComponent(p.id)}&billingPeriod=${period}${refQuery}${salesQuery}`;
 
           return (
             <div

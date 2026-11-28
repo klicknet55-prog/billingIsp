@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   serverExternalPackages: ["better-sqlite3", "node-routeros"],
   // Capaitor plugins harus di-transpile agar bridge WebView remote (APK) jalan
   transpilePackages: [
