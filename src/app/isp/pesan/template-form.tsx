@@ -20,8 +20,10 @@ const initial: ActionState = {};
 
 export function TemplateForm({
   templates,
+  previewPaketName,
 }: {
   templates: Record<TenantTemplateKey, string>;
+  previewPaketName: string;
 }) {
   const [state, action] = useActionState(saveTenantTemplatesAction, initial);
   const { toast } = useToast();
@@ -33,7 +35,10 @@ export function TemplateForm({
     if (state.error) toast({ title: state.error, variant: "error" });
   }, [state.ok, state.error, toast]);
 
-  const preview = renderTemplate(values[activeKey] ?? "", SAMPLE_PELANGGAN_VARS);
+  const preview = renderTemplate(values[activeKey] ?? "", {
+    ...SAMPLE_PELANGGAN_VARS,
+    paket: previewPaketName,
+  });
 
   return (
     <form action={action} className="space-y-4">

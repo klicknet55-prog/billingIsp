@@ -33,12 +33,14 @@ export function PesanPageClient({
   routers,
   templates,
   logs,
+  previewPaketName,
 }: {
   initialTab: string;
   pelanggan: PelangganRow[];
   routers: Router[];
   templates: Record<TenantTemplateKey, string>;
   logs: MessageSendLog[];
+  previewPaketName: string;
 }) {
   const validTab = TABS.some((t) => t.id === initialTab) ? initialTab : "tunggal";
   const [tab, setTab] = useState<PesanTabId>(validTab as PesanTabId);
@@ -72,7 +74,9 @@ export function PesanPageClient({
         <CardContent>
           {tab === "tunggal" && <SingleSendForm pelanggan={pelanggan} />}
           {tab === "massal" && <BulkSendForm pelanggan={pelanggan} routers={routers} />}
-          {tab === "template" && <TemplateForm templates={templates} />}
+          {tab === "template" && (
+            <TemplateForm templates={templates} previewPaketName={previewPaketName} />
+          )}
           {tab === "riwayat" && <HistoryPanel logs={logs} />}
         </CardContent>
       </Card>

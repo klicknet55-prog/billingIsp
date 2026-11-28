@@ -12,7 +12,7 @@ export const DEFAULT_TENANT_TEMPLATES: Record<TenantTemplateKey, string> = {
   invoice_dunning_final:
     "[[nama_pelanggan]], PERINGATAN AKHIR: layanan akan dinonaktifkan jika tagihan [[tagihan]] (sisa [[sisa_tagihan]]) belum dibayar. Bayar segera: [[link_bayar]]",
   payment_success:
-    "Pembayaran tagihan [[tagihan]] sebesar [[jumlah_tagihan]] berhasil diterima pada [[tanggal_pembayaran]] pukul [[jam_pembayaran]]. Diskon: [[diskon]]. Tunggakan dibayar: [[tunggakan]]. Terima kasih, [[nama_pelanggan]]. Lihat nota: [[link_nota]]",
+    "Pembayaran tagihan [[tagihan]] sebesar [[jumlah_tagihan]] berhasil diterima pada [[tanggal_pembayaran]] pukul [[jam_pembayaran]]. Paket internet: [[paket]]. Diskon: [[diskon]]. Tunggakan dibayar: [[tunggakan]]. Terima kasih, [[nama_pelanggan]]. Lihat nota: [[link_nota]]",
   manual_invoice:
     "Halo [[nama_pelanggan]], tagihan [[tagihan]] sebesar [[jumlah_tagihan]] jatuh tempo [[jatuh_tempo]]. Tunggakan: [[tunggakan]]. Bayar di: [[link_bayar]]",
   manual_custom:
