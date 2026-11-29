@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { MIN_DONATION_AMOUNT } from "@/lib/donation/constants";
+import { isDuitkuPaymentMethodCode } from "@/lib/integrations/duitku/payment-methods";
 import {
   createFreePackageRenewal,
   isPlatformDonationConfigured,
@@ -48,11 +49,18 @@ export async function createFreeRenewalDonationAction(formData: FormData) {
   }
 
   try {
+    const paymentMethod = String(formData.get("paymentMethod") ?? "");
+    if (!isDuitkuPaymentMethodCode(paymentMethod)) {
+      redirect(
+        `/dashboard/langganan?error=${encodeURIComponent("Metode pembayaran Duitku tidak valid.")}`
+      );
+    }
     const result = await createFreePackageRenewal({
       tenantId,
       userId: user.id,
       userName: user.nama,
       amount: parsed.data.amount,
+      paymentMethod,
       returnTo: "/dashboard/langganan",
     });
     if ("paymentUrl" in result) redirect(result.paymentUrl);

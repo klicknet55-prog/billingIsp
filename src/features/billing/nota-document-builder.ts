@@ -7,6 +7,7 @@ import {
 import { formatTagihanPeriode } from "@/features/billing/format-periode";
 import { getReceiptDetail } from "@/features/billing/payment-service";
 import { db } from "@/lib/db";
+import { formatDuitkuPaymentMethodForReceipt } from "@/lib/integrations/duitku/payment-methods";
 import { paketInternet, tagihan, users } from "@/lib/db/schema";
 import type { NotaDocumentData } from "@/lib/print/nota-document";
 
@@ -146,7 +147,7 @@ export async function buildNotaDocumentForReceipt(input: {
     ),
   ];
 
-  const metode = receipt.metodeBayar?.trim() || "Tunai";
+  const metode = formatDuitkuPaymentMethodForReceipt(receipt.metodeBayar?.trim() || "Tunai");
   const gateway = isGatewayMetode(metode);
   const adminNama = admin?.nama?.trim() || "-";
 

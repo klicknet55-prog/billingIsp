@@ -11,6 +11,7 @@ import { listReceipts } from "@/features/invoices/service";
 import { getTenantDuitkuConfigRow, isTenantDuitkuConfigured } from "@/features/integrations/service";
 import { tenantHasSaasFeature } from "@/features/tenants/saas-access";
 import { requirePelanggan } from "@/lib/auth";
+import { resolveDuitkuPaymentMethodCode } from "@/lib/integrations/duitku/payment-methods";
 import { formatDate, formatRupiah } from "@/lib/utils";
 import Link from "next/link";
 import { PortalRiwayatSection, PortalTagihanMobileHero } from "./portal-tagihan-mobile";
@@ -80,6 +81,11 @@ export default async function TagihanPage({
         hasTunggakan={summary.tunggakan.length > 0}
         gatewayDiscountAmount={gatewayDiscountAmount}
         onlinePayEnabled={onlinePayEnabled}
+        showPaymentMethodSelector={process.env.DUITKU_DRIVER === "real"}
+        defaultPaymentMethod={resolveDuitkuPaymentMethodCode(
+          gatewayConfig?.paymentMethod,
+          process.env.DUITKU_PAYMENT_METHOD ?? "VC"
+        )}
       />
 
       {(summary.hasBulanIni || summary.tunggakan.length > 0) && (

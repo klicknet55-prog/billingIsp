@@ -17,6 +17,7 @@ import { requireUser, requirePelanggan } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { paymentGatewayLogs } from "@/lib/db/schema";
 import { getDuitkuClient } from "@/lib/integrations/duitku";
+import { isDuitkuPaymentMethodCode } from "@/lib/integrations/duitku/payment-methods";
 import { newId } from "@/lib/utils";
 import {
   calculateDiscount,
@@ -145,6 +146,7 @@ export async function payTagihanPortalAction(formData: FormData) {
   const cust = await requirePelanggan();
   const selection = parseSelection(String(formData.get("selection") ?? "bulan_ini"));
   const metode = String(formData.get("metode") ?? "QRIS");
+  const paymentMethod = String(formData.get("paymentMethod") ?? "");
   const idempotencyKey = (String(formData.get("idempotencyKey") ?? "").trim() || crypto.randomUUID());
 
   const summary = await getTagihanSummary(cust.tenantId, cust.id);
@@ -179,6 +181,9 @@ export async function payTagihanPortalAction(formData: FormData) {
   const payableTotal = total - gatewayDiscountAmount;
 
   if (process.env.DUITKU_DRIVER === "real") {
+    if (!isDuitkuPaymentMethodCode(paymentMethod)) {
+      redirect(`/portal/tagihan?error=${encodeURIComponent("Metode pembayaran Duitku tidak valid.")}`);
+    }
     if (!hasPaymentGatewayFeature) {
       redirect(
         `/portal/tagihan?error=${encodeURIComponent(
@@ -230,6 +235,7 @@ export async function payTagihanPortalAction(formData: FormData) {
       duitkuOrderId: orderId,
       status: "pending",
       amount: payableTotal,
+      paymentMethod,
     });
     const duitku = getDuitkuClient();
     const trx = await duitku.createTransaction({
@@ -239,6 +245,7 @@ export async function payTagihanPortalAction(formData: FormData) {
       customerName: cust.nama,
       customerPhone: cust.noWa,
       tenantId: cust.tenantId,
+      paymentMethod,
     });
     redirect(trx.paymentUrl);
   }

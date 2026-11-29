@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getTenantDuitkuConfig } from "@/features/integrations/service";
 import { createLogger } from "@/lib/logger";
+import { isDuitkuPaymentMethodCode } from "./payment-methods";
 import { isPlatformDuitkuOrder, resolveDuitkuInquiryUrl } from "./config";
 import type {
   CreateTransactionParams,
@@ -49,7 +50,7 @@ async function resolveCfg(input: { tenantId?: string; orderId: string }) {
 /** Implementasi Duitku via REST API resmi. */
 export const duitkuReal: DuitkuClient = {
   async createTransaction(p: CreateTransactionParams): Promise<CreateTransactionResult> {
-    const { merchantCode, apiKey, callbackUrl, inquiryUrl, paymentMethod } = await resolveCfg({
+    const { merchantCode, apiKey, callbackUrl, inquiryUrl, paymentMethod: configuredPaymentMethod } = await resolveCfg({
       tenantId: p.tenantId,
       orderId: p.orderId,
     });
@@ -57,6 +58,9 @@ export const duitkuReal: DuitkuClient = {
       throw new Error(
         "Konfigurasi Duitku belum lengkap (DUITKU_MERCHANT_CODE / DUITKU_API_KEY / DUITKU_CALLBACK_URL)."
       );
+    }
+    if (p.paymentMethod && !isDuitkuPaymentMethodCode(p.paymentMethod)) {
+      throw new Error("Metode pembayaran Duitku tidak dikenal.");
     }
     const returnUrl = p.returnUrl ?? resolveDuitkuReturnUrl(callbackUrl);
     const signature = md5(`${merchantCode}${p.orderId}${p.amount}${apiKey}`);
@@ -70,7 +74,7 @@ export const duitkuReal: DuitkuClient = {
       callbackUrl,
       returnUrl,
       signature,
-      paymentMethod,
+      paymentMethod: p.paymentMethod ?? configuredPaymentMethod,
       expiryPeriod: 60,
     };
     const res = await fetch(inquiryUrl, {

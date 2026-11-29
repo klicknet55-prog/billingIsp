@@ -12,6 +12,7 @@ import {
   listActiveSaasPackages,
 } from "@/features/tenants/service";
 import { requireUser } from "@/lib/auth";
+import { resolveDuitkuPaymentMethodCode } from "@/lib/integrations/duitku/payment-methods";
 import { formatDate, formatRupiah } from "@/lib/utils";
 import { FreeRenewalCard } from "./free-renewal-card";
 import { UpgradePackageDialog } from "./upgrade-package-dialog";
@@ -112,6 +113,11 @@ export default async function SubscriptionPage({
               currentPackageId={current?.packageId}
               currentBillingPeriod={current?.billingPeriod}
               currentPackagePrice={current?.packagePrice}
+              defaultPaymentMethod={resolveDuitkuPaymentMethodCode(
+                process.env.DUITKU_PAYMENT_METHOD,
+                "VC"
+              )}
+              showPaymentMethodSelector={process.env.DUITKU_DRIVER === "real"}
             />
           </CardContent>
         </Card>
@@ -122,6 +128,10 @@ export default async function SubscriptionPage({
           <FreeRenewalCard
             extensionDays={renewalSettings.extensionDays}
             donationConfigured={donationConfigured}
+            defaultPaymentMethod={resolveDuitkuPaymentMethodCode(
+              process.env.DUITKU_PAYMENT_METHOD,
+              "VC"
+            )}
           />
         </div>
       )}

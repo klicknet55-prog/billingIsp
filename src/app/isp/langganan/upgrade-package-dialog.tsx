@@ -6,6 +6,10 @@ import { Dialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { changeSubscriptionPackageAction } from "@/features/tenants/actions";
+import {
+  DUITKU_PAYMENT_METHODS,
+  type DuitkuPaymentMethodCode,
+} from "@/lib/integrations/duitku/payment-methods";
 import { formatRupiah } from "@/lib/utils";
 
 interface PackageOption {
@@ -26,11 +30,15 @@ export function UpgradePackageDialog({
   currentPackageId,
   currentBillingPeriod,
   currentPackagePrice,
+  defaultPaymentMethod,
+  showPaymentMethodSelector,
 }: {
   packages: PackageOption[];
   currentPackageId?: string;
   currentBillingPeriod?: BillingPeriod;
   currentPackagePrice?: number;
+  defaultPaymentMethod: DuitkuPaymentMethodCode;
+  showPaymentMethodSelector: boolean;
 }) {
   const [packageId, setPackageId] = useState(currentPackageId ?? packages[0]?.id ?? "");
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(currentBillingPeriod ?? "monthly");
@@ -104,6 +112,26 @@ export function UpgradePackageDialog({
             <input type="hidden" name="returnTo" value="/dashboard/langganan" />
             <input type="hidden" name="packageId" value={packageId} />
             <input type="hidden" name="billingPeriod" value={effectiveBillingPeriod} />
+            {showPaymentMethodSelector && (
+              <div className="space-y-2">
+                <Label htmlFor="subscription-payment-method">Metode pembayaran</Label>
+                <Select
+                  id="subscription-payment-method"
+                  name="paymentMethod"
+                  defaultValue={defaultPaymentMethod}
+                  required
+                >
+                  {DUITKU_PAYMENT_METHODS.map((method) => (
+                    <option key={method.code} value={method.code}>
+                      {method.name}
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Ketersediaan metode bergantung pada channel aktif di akun Duitku platform.
+                </p>
+              </div>
+            )}
             <div className="rounded-md border bg-muted/30 p-3 text-sm">
               <div className="font-medium">{selected?.nama ?? "-"}</div>
               <div className="text-muted-foreground">

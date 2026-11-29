@@ -8,6 +8,7 @@ import { normalizePhone, verifyOtp } from "@/lib/auth/otp";
 import { createSession } from "@/lib/auth/session";
 import type { ActionState } from "@/features/auth/actions";
 import { getDuitkuClient } from "@/lib/integrations/duitku";
+import { isDuitkuPaymentMethodCode } from "@/lib/integrations/duitku/payment-methods";
 import { newId } from "@/lib/utils";
 import { parseForm } from "@/lib/validation";
 import {
@@ -135,9 +136,13 @@ export async function changeSubscriptionPackageAction(formData: FormData) {
 
   const packageId = String(formData.get("packageId") ?? "");
   const billingPeriod = String(formData.get("billingPeriod") ?? "monthly") === "yearly" ? "yearly" : "monthly";
+  const paymentMethod = String(formData.get("paymentMethod") ?? "");
   const returnTo = String(formData.get("returnTo") ?? "/dashboard/langganan");
 
   try {
+    if (process.env.DUITKU_DRIVER === "real" && !isDuitkuPaymentMethodCode(paymentMethod)) {
+      throw new Error("Metode pembayaran Duitku tidak valid.");
+    }
     const current = await getTenantSubscriptionStatus(tenantId);
     const allPackages = await listActiveSaasPackages();
     const nextPkg = allPackages.find((p) => p.id === packageId);
@@ -158,6 +163,7 @@ export async function changeSubscriptionPackageAction(formData: FormData) {
       productName: `${current?.packageId === nextPkg.id ? "Perpanjangan" : "Upgrade"} paket ${nextPkg.nama} ${effectiveBillingPeriod === "yearly" ? "Tahunan" : "Bulanan"}`,
       customerName: user.nama,
       tenantId,
+      paymentMethod: process.env.DUITKU_DRIVER === "real" ? paymentMethod : undefined,
     });
 
     if (process.env.DUITKU_DRIVER === "real") {
@@ -167,7 +173,7 @@ export async function changeSubscriptionPackageAction(formData: FormData) {
         orderId,
         status: "pending",
         amount,
-        paymentMethod: process.env.DUITKU_PAYMENT_METHOD ?? null,
+        paymentMethod,
       });
       redirect(trx.paymentUrl);
     }

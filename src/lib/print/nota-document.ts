@@ -83,6 +83,11 @@ export function buildNotaRows(data: NotaDocumentData): NotaRow[] {
     data.periodeList && data.periodeList.length > 0
       ? data.periodeList
       : data.lineItems.map((li) => li.periode).filter(Boolean);
+  const paymentMethod = data.metodeBayar?.trim() || "Tunai";
+  const isOnlinePaymentMethod = paymentMethod.toLowerCase().startsWith("via online ");
+  const paymentChannel = isOnlinePaymentMethod
+    ? paymentMethod.slice("via online ".length)
+    : "";
 
   const rows: NotaRow[] = [
     { kind: "center", text: data.alamat?.trim() || "-" },
@@ -118,8 +123,8 @@ export function buildNotaRows(data: NotaDocumentData): NotaRow[] {
     { kind: "pair", left: "Total", right: formatMoney(data.total) },
     {
       kind: "pair",
-      left: data.metodeBayar?.trim() || "Tunai",
-      right: data.operatorLabel?.trim() || "-",
+      left: isOnlinePaymentMethod ? "Via online" : paymentMethod,
+      right: isOnlinePaymentMethod ? paymentChannel : data.operatorLabel?.trim() || "-",
     },
     { kind: "line" },
     { kind: "pair", left: "Nama Lengkap", right: data.pelangganNama },

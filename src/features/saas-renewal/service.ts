@@ -4,6 +4,7 @@ import { getPlatformSettings } from "@/features/platform-settings/service";
 import { extendTenantSubscription, logSaasTransaction } from "@/features/tenants/service";
 import { isTenantOnFreePackage } from "@/features/tenants/saas-access";
 import { getDuitkuClient } from "@/lib/integrations/duitku";
+import { isDuitkuPaymentMethodCode } from "@/lib/integrations/duitku/payment-methods";
 import { resolveDuitkuReturnUrl } from "@/lib/integrations/duitku/urls";
 import { db } from "@/lib/db";
 import { paymentGatewayLogs } from "@/lib/db/schema";
@@ -46,6 +47,7 @@ export async function createFreePackageRenewal(input: {
   userId: string;
   userName: string;
   amount: number;
+  paymentMethod: string;
   returnTo?: string;
 }): Promise<{ paymentUrl: string } | { ok: true }> {
   if (!(await isTenantOnFreePackage(input.tenantId))) {
@@ -56,6 +58,9 @@ export async function createFreePackageRenewal(input: {
     throw new Error(
       `Nominal donasi minimal Rp ${MIN_DONATION_AMOUNT.toLocaleString("id-ID")}.`
     );
+  }
+  if (!isDuitkuPaymentMethodCode(input.paymentMethod)) {
+    throw new Error("Metode pembayaran Duitku tidak valid.");
   }
 
   const { extensionDays } = await getFreeRenewalSettings();
@@ -80,6 +85,7 @@ export async function createFreePackageRenewal(input: {
     amount: input.amount,
     productName: `Perpanjang paket Free (${extensionDays} hari)`,
     customerName: input.userName,
+    paymentMethod: input.paymentMethod,
     returnUrl,
   });
 
@@ -90,7 +96,7 @@ export async function createFreePackageRenewal(input: {
       orderId,
       status: "pending",
       amount: input.amount,
-      paymentMethod: process.env.DUITKU_PAYMENT_METHOD ?? null,
+      paymentMethod: input.paymentMethod,
     });
     return { paymentUrl: trx.paymentUrl };
   }
@@ -101,7 +107,7 @@ export async function createFreePackageRenewal(input: {
     orderId,
     status: "pending",
     amount: input.amount,
-    paymentMethod: process.env.DUITKU_PAYMENT_METHOD ?? "MOCK",
+    paymentMethod: input.paymentMethod,
   });
   const paid = duitku.simulatePaid(orderId, input.amount);
   await finalizeFreePackageRenewal(orderId, paid.paymentMethod);
