@@ -136,6 +136,7 @@ npm run mobile:apk -- --portal-only
 | Layar putih / "This page couldn't load" | Pastikan APK **release** (bukan `*-debug-dev.apk`). Jangan build release setelah `mobile:portal:dev` tanpa `npm run mobile:apk` ulang |
 | APK dev tidak load | `MyWiFi-debug-dev.apk` butuh PC + `npm run dev` satu WiFi |
 | App crash saat izin notifikasi | Push FCM butuh `google-services.json` + `NEXT_PUBLIC_MOBILE_PUSH_ENABLED=true`. Tanpa itu, push dimatikan sengaja |
+| Push tidak muncul | Aktifkan `NEXT_PUBLIC_MOBILE_PUSH_ENABLED=true` pada environment web sebelum build/restart, pastikan service account FCM dan migrasi DB aktif, lalu login ulang di APK. Periksa log token dan FCM; lihat [panduan push Android](../docs/android-push-notification-plan.md) |
 | `404` di `/.well-known/assetlinks.json` | Nginx/certbot menangkap `/.well-known/` sebelum Next.js. Tambah `location = /.well-known/assetlinks.json { proxy_pass ... }` (lihat README utama bagian Nginx) |
 | Link bayar tidak auto-buka MyWiFi | (1) Landing page sekarang auto-coba intent. (2) App Links penuh butuh `ANDROID_APP_LINK_SHA256` di `.env`, nginx assetlinks OK, dan APK **release** terinstall |
 | Cookie login hilang | Jangan clear WebView storage |

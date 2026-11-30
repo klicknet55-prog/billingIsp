@@ -1,5 +1,6 @@
 "use client";
 
+import { registerPlugin } from "@capacitor/core";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { registerDevicePushTokenAction } from "@/features/notifications/actions";
@@ -37,8 +38,13 @@ function navigateFromPushData(
 }
 
 function getPushPlugin(): PushNotificationPlugin | null {
-  const cap = window as Window & { Capacitor?: { Plugins?: { PushNotifications?: PushNotificationPlugin } } };
-  return cap.Capacitor?.Plugins?.PushNotifications ?? null;
+  const cap = window as Window & {
+    Capacitor?: {
+      isPluginAvailable?: (name: string) => boolean;
+    };
+  };
+  if (!cap.Capacitor?.isPluginAvailable?.("PushNotifications")) return null;
+  return registerPlugin<PushNotificationPlugin>("PushNotifications");
 }
 
 async function saveTokenToServer(token: string, app: "admin" | "portal") {
@@ -68,14 +74,25 @@ export function PushNotificationBootstrap() {
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!isNativeCapacitor() || !isMobilePushEnabled()) return;
+    if (!isNativeCapacitor()) return;
+    if (!isMobilePushEnabled()) {
+      console.warn(
+        "[push] disabled: NEXT_PUBLIC_MOBILE_PUSH_ENABLED must be true in the web app build"
+      );
+      return;
+    }
 
     persistNetManageAppFromUrl();
     const app = getNetManageApp();
     if (!app) return;
 
     const push = getPushPlugin();
-    if (!push) return;
+    if (!push) {
+      console.warn(
+        "[push] PushNotifications plugin unavailable; rebuild and reinstall the APK with the push plugin"
+      );
+      return;
+    }
 
     let cancelled = false;
 
