@@ -3,7 +3,10 @@
 import { registerPlugin } from "@capacitor/core";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { registerDevicePushTokenAction } from "@/features/notifications/actions";
+import {
+  registerDevicePushTokenAction,
+  reportMobilePushDiagnosticAction,
+} from "@/features/notifications/actions";
 import { isMobilePushEnabled, isNativeCapacitor } from "@/lib/mobile/capacitor-runtime";
 import { resolvePushNavigationPath } from "@/lib/mobile/push-navigation";
 import { getNetManageApp, persistNetManageAppFromUrl } from "@/lib/mobile/use-mobile-shell";
@@ -62,20 +65,18 @@ async function saveTokenToServer(token: string, app: "admin" | "portal") {
   });
   if (!result.ok) {
     console.warn("[push] token registration failed", result.error);
+  } else {
+    console.info("[push] token registered with server", { app });
   }
 }
 
-async function requestPushPermission(push: PushNotificationPlugin): Promise<boolean> {
+async function requestPushPermission(
+  push: PushNotificationPlugin
+): Promise<PushPermission["receive"] | "unknown"> {
   const currentPerm = await push.checkPermissions?.();
   const permission =
     currentPerm?.receive === "granted" ? currentPerm : await push.requestPermissions?.();
-  return permission?.receive === "granted";
-}
-
-async function requestAndRegister(push: PushNotificationPlugin): Promise<void> {
-  if (await requestPushPermission(push)) {
-    await push.register?.();
-  }
+  return permission?.receive ?? "unknown";
 }
 
 export function PushNotificationBootstrap() {
@@ -86,34 +87,89 @@ export function PushNotificationBootstrap() {
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!isNativeCapacitor()) return;
-    if (!isMobilePushEnabled()) {
+    persistNetManageAppFromUrl();
+    const app = getNetManageApp();
+    const native = isNativeCapacitor();
+    const enabled = isMobilePushEnabled();
+    if (!native && !app) return;
+
+    const report = (
+      stage:
+        | "bootstrap"
+        | "native_unavailable"
+        | "push_disabled"
+        | "app_unresolved"
+        | "plugin_unavailable"
+        | "plugin_ready"
+        | "permission_result"
+        | "registration_error"
+        | "empty_token"
+        | "token_received"
+        | "initialization_error",
+      permission: PushPermission["receive"] | "unknown" = "unknown",
+      pluginAvailable = false
+    ) => {
+      void reportMobilePushDiagnosticAction({
+        app,
+        stage,
+        native,
+        enabled,
+        pluginAvailable,
+        permission,
+      }).then((result) => {
+        if (!result.ok && result.error !== "unauthorized") {
+          console.warn("[push] diagnostic report rejected", result.error);
+        }
+      }).catch((err) => {
+        console.warn("[push] diagnostic report failed", err);
+      });
+    };
+
+    report("bootstrap");
+    if (!native) {
+      report("native_unavailable");
+      return;
+    }
+    if (!enabled) {
+      report("push_disabled");
       console.warn(
         "[push] disabled: NEXT_PUBLIC_MOBILE_PUSH_ENABLED must be true in the web app build"
       );
       return;
     }
 
-    persistNetManageAppFromUrl();
-    const app = getNetManageApp();
-    if (!app) return;
+    if (!app) {
+      report("app_unresolved");
+      return;
+    }
 
     const push = getPushPlugin();
     if (!push) {
+      report("plugin_unavailable");
       console.warn(
         "[push] PushNotifications plugin unavailable; rebuild and reinstall the APK with the push plugin"
       );
       return;
     }
+    report("plugin_ready", "unknown", true);
 
     let cancelled = false;
 
     const setup = async () => {
+      const requestAndRegister = async () => {
+        const permission = await requestPushPermission(push);
+        report("permission_result", permission, true);
+        if (permission === "granted") {
+          await push.register?.();
+        }
+      };
+
       if (listenersReady.current) {
         if (LOGIN_PATHS.has(pathname)) {
-          await requestPushPermission(push);
+          const permission = await requestPushPermission(push);
+          report("permission_result", permission, true);
         } else {
-          await requestAndRegister(push);
+          await requestAndRegister();
         }
         return;
       }
@@ -123,13 +179,18 @@ export function PushNotificationBootstrap() {
       try {
         const registrationHandle = await push.addListener?.("registration", async (payload) => {
           const token = (payload as PushRegistration | null)?.value?.trim();
-          if (!token) return;
+          if (!token) {
+            report("empty_token", "unknown", true);
+            return;
+          }
+          report("token_received", "unknown", true);
           await saveTokenToServer(token, app);
         });
         if (registrationHandle) listeners.push(registrationHandle);
 
         const errorHandle = await push.addListener?.("registrationError", (err) => {
           console.warn("[push] registrationError", err);
+          report("registration_error", "unknown", true);
         });
         if (errorHandle) listeners.push(errorHandle);
 
@@ -159,13 +220,15 @@ export function PushNotificationBootstrap() {
 
         if (!cancelled) {
           if (LOGIN_PATHS.has(pathname)) {
-            await requestPushPermission(push);
+            const permission = await requestPushPermission(push);
+            report("permission_result", permission, true);
           } else {
-            await requestAndRegister(push);
+            await requestAndRegister();
           }
         }
       } catch (err) {
         console.warn("[push] init skipped", err);
+        report("initialization_error", "unknown", true);
       }
     };
 

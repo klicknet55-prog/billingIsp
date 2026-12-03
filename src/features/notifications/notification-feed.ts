@@ -3,18 +3,16 @@ import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getCurrentActor } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { pushNotificationLogs } from "@/lib/db/schema";
+import { pelanggan, pushNotificationLogs, tickets } from "@/lib/db/schema";
 import { notificationHref } from "@/lib/mobile/notification-routes";
 import { listAdminSystemNotifications } from "./system-notifications";
+import {
+  buildAdminTicketNotifications,
+  mergeAdminNotifications,
+  type MobileNotificationItem,
+} from "./notification-feed-utils";
 
-export type MobileNotificationItem = {
-  id: string;
-  title: string;
-  body: string;
-  eventType: string;
-  href: string | null;
-  createdAt: string;
-};
+export type { MobileNotificationItem } from "./notification-feed-utils";
 
 export async function listMobileNotificationsForActor(
   app: "admin" | "portal",
@@ -60,8 +58,28 @@ export async function listMobileNotificationsForActor(
     return pushItems;
   }
 
+  const ticketItems: MobileNotificationItem[] = [];
+  if (
+    actor.type === "user" &&
+    actor.user.tenantId &&
+    ["owner", "admin", "teknisi"].includes(actor.user.role)
+  ) {
+    const ticketRows = await db
+      .select({
+        id: tickets.id,
+        judul: tickets.judul,
+        pelangganNama: pelanggan.nama,
+        createdAt: tickets.createdAt,
+      })
+      .from(tickets)
+      .innerJoin(pelanggan, eq(tickets.pelangganId, pelanggan.id))
+      .where(eq(tickets.tenantId, actor.user.tenantId))
+      .orderBy(desc(tickets.createdAt))
+      .limit(limit);
+
+    ticketItems.push(...buildAdminTicketNotifications(ticketRows));
+  }
+
   const systemItems = await listAdminSystemNotifications();
-  return [...systemItems, ...pushItems]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, limit);
+  return mergeAdminNotifications(systemItems, pushItems, ticketItems, limit);
 }
