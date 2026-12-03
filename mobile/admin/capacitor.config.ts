@@ -12,20 +12,12 @@ try {
   /* default */
 }
 
-/**
- * Dev (http LAN): load langsung dari Next.js.
- * Production: shell lokal www → redirect HTTPS + allowNavigation (hindari WebView blank setelah login).
- */
-const server: CapacitorConfig["server"] = isDevServer
-  ? {
-      url: `${base}/login?nm_app=admin`,
-      cleartext: true,
-      androidScheme: "http",
-    }
-  : {
-      androidScheme: "https",
-      allowNavigation: [appHost, "*.tunnelhost.my.id"],
-    };
+const server: CapacitorConfig["server"] = {
+  url: `${base}/login?nm_app=admin`,
+  androidScheme: isDevServer ? "http" : "https",
+  ...(isDevServer ? { cleartext: true } : {}),
+  allowNavigation: [appHost, "*.tunnelhost.my.id"],
+};
 
 const config: CapacitorConfig = {
   appId: "id.tunnelhost.netmanage.admin",

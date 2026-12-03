@@ -43,7 +43,7 @@ Output Android: `android/app/src/main/res/mipmap-*` dan `drawable-*`.
 
 ## Build APK (otomatis)
 
-Satu perintah — generate asset, sync, signed release, salin ke `mobile/dist/`:
+Satu perintah — generate asset, siapkan entry Admin dan shell MyWiFi, sync plugin Capacitor, build signed release, lalu salin ke `mobile/dist/`. Admin memuat URL server secara langsung. MyWiFi memakai shell lokal yang mengarahkan ke server HTTPS karena jalur URL langsung gagal dimuat di perangkat uji.
 
 ```powershell
 $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
@@ -70,7 +70,7 @@ npm run mobile:apk -- --portal-only
 npm run mobile:apk -- --url=https://billisp.tunnelhost.my.id   # domain production lain
 ```
 
-`--url=` mengatur `CAPACITOR_SERVER_URL`, shell MyWiFi, dan host App Links di `AndroidManifest.xml`.
+`--url=` mengatur URL server, shell MyWiFi, dan host App Links di `AndroidManifest.xml`. Kedua APK memerlukan koneksi ke domain tersebut. Pada konfigurasi shell MyWiFi, plugin native push belum terdeteksi di halaman web remote.
 
 ---
 
@@ -134,6 +134,8 @@ npm run mobile:apk -- --portal-only
 | Masalah | Solusi |
 |---------|--------|
 | Layar putih / "This page couldn't load" | Pastikan APK **release** (bukan `*-debug-dev.apk`). Jangan build release setelah `mobile:portal:dev` tanpa `npm run mobile:apk` ulang |
+| Push Admin log menunjukkan `pluginAvailable: false` | Build ulang Admin dengan `--url=` yang sama dengan domain web, lalu install APK terbaru |
+| Push MyWiFi belum terdaftar | Shell lokal MyWiFi masih memuat halaman remote tanpa plugin native yang terdeteksi; perlu solusi bridge native khusus sebelum push portal dapat aktif |
 | APK dev tidak load | `MyWiFi-debug-dev.apk` butuh PC + `npm run dev` satu WiFi |
 | App crash saat izin notifikasi | Push FCM butuh `google-services.json` + `NEXT_PUBLIC_MOBILE_PUSH_ENABLED=true`. Tanpa itu, push dimatikan sengaja |
 | Push tidak muncul | Aktifkan `NEXT_PUBLIC_MOBILE_PUSH_ENABLED=true` pada environment web sebelum build/restart, pastikan service account FCM dan migrasi DB aktif, lalu login ulang di APK. Periksa log token dan FCM; lihat [panduan push Android](../docs/android-push-notification-plan.md) |

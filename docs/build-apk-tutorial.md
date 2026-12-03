@@ -116,11 +116,13 @@ Script [`scripts/build-mobile-apk.mjs`](../scripts/build-mobile-apk.mjs) otomati
 
 1. Generate ikon & splash screen dari `public/icon.png`
 2. Set `CAPACITOR_SERVER_URL` ke domain Anda
-3. Generate shell redirect MyWiFi (`mobile/portal/www/index.html`)
+3. Configure URL entry Admin ke domain HTTPS production dan generate shell redirect MyWiFi
 4. Patch host App Links di `AndroidManifest.xml` (portal)
 5. `cap sync android` untuk admin + portal
 6. Gradle `assembleRelease` (APK ditandatangani)
 7. Salin hasil ke folder `mobile/dist/`
+
+Admin memuat URL HTTPS secara langsung agar Capacitor menginjeksi native bridge dan plugin pada origin web. MyWiFi memakai shell lokal yang mengarahkan ke URL HTTPS; pola ini dipertahankan karena URL langsung gagal dimuat pada perangkat uji. Kedua app memerlukan koneksi ke server production. Push native di MyWiFi masih memerlukan solusi bridge untuk origin remote.
 
 Build pertama bisa **5–15 menit** (download Gradle dependency).
 

@@ -199,9 +199,6 @@ async function main() {
     run("npm", ["run", "mobile:assets:generate"], root, env);
   }
 
-  if (apps.includes("admin")) {
-    run("node", ["scripts/generate-admin-www.mjs"], root, env);
-  }
   if (apps.includes("portal")) {
     patchPortalAppLinkHost(appHost);
     run("node", ["scripts/generate-portal-www.mjs"], root, env);
