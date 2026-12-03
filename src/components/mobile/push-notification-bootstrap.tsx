@@ -65,11 +65,15 @@ async function saveTokenToServer(token: string, app: "admin" | "portal") {
   }
 }
 
-async function requestAndRegister(push: PushNotificationPlugin): Promise<void> {
+async function requestPushPermission(push: PushNotificationPlugin): Promise<boolean> {
   const currentPerm = await push.checkPermissions?.();
   const permission =
     currentPerm?.receive === "granted" ? currentPerm : await push.requestPermissions?.();
-  if (permission?.receive === "granted") {
+  return permission?.receive === "granted";
+}
+
+async function requestAndRegister(push: PushNotificationPlugin): Promise<void> {
+  if (await requestPushPermission(push)) {
     await push.register?.();
   }
 }
@@ -106,7 +110,9 @@ export function PushNotificationBootstrap() {
 
     const setup = async () => {
       if (listenersReady.current) {
-        if (!LOGIN_PATHS.has(pathname)) {
+        if (LOGIN_PATHS.has(pathname)) {
+          await requestPushPermission(push);
+        } else {
           await requestAndRegister(push);
         }
         return;
@@ -151,8 +157,12 @@ export function PushNotificationBootstrap() {
           listenersReady.current = false;
         };
 
-        if (!cancelled && !LOGIN_PATHS.has(pathname)) {
-          await requestAndRegister(push);
+        if (!cancelled) {
+          if (LOGIN_PATHS.has(pathname)) {
+            await requestPushPermission(push);
+          } else {
+            await requestAndRegister(push);
+          }
         }
       } catch (err) {
         console.warn("[push] init skipped", err);
