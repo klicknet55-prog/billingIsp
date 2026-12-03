@@ -1,3 +1,3 @@
 export function isAutoIsolationEligibleStatus(status: string): boolean {
-  return status === "open" || status === "partial";
+  return status === "open" || status === "partial" || status === "tunggakan";
 }

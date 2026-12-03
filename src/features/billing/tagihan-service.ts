@@ -294,17 +294,17 @@ export async function isolateOverdueUnpaid(
   );
   let count = 0;
 
-  const openRows = await db.query.tagihan.findMany({
+  const eligibleRows = await db.query.tagihan.findMany({
     where: tenantId
       ? and(
           eq(tagihan.tenantId, tenantId),
-          inArray(tagihan.status, ["open", "partial"])
+          inArray(tagihan.status, ["open", "partial", "tunggakan"])
         )
-      : inArray(tagihan.status, ["open", "partial"]),
+      : inArray(tagihan.status, ["open", "partial", "tunggakan"]),
   });
 
   const fromTagihan = new Map<string, { tenantId: string; pelangganId: string }>();
-  for (const row of openRows) {
+  for (const row of eligibleRows) {
     if (!isAutoIsolationEligibleStatus(row.status)) continue;
     if (tagihanBalance(row) <= 0) continue;
     const isolationDays = isolationDaysByTenant.get(row.tenantId);

@@ -2,15 +2,13 @@ export const DUITKU_PAYMENT_METHODS = [
   { code: "SQ", name: "NUSAPAY QRIS" },
   { code: "SP", name: "QRIS Shopee Pay" },
   { code: "SA", name: "Shopee Pay" },
-  { code: "DA", name: "DANA" },
   { code: "OV", name: "OVO" },
   { code: "BR", name: "BRIVA" },
   { code: "M2", name: "Mandiri" },
   { code: "VA", name: "Maybank" },
   { code: "I1", name: "BNI" },
   { code: "B1", name: "CIMB Niaga" },
-  { code: "BT", name: "Permata Bank" },
-  { code: "NQ", name: "QRIS Nobu" }
+  { code: "BT", name: "Permata Bank" }
 ] as const;
 
 export type DuitkuPaymentMethodCode = (typeof DUITKU_PAYMENT_METHODS)[number]["code"];
