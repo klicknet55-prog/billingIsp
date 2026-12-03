@@ -31,7 +31,7 @@ export async function waitForNativeCapacitor(timeoutMs = 2500): Promise<boolean>
 
 /** Push FCM hanya aktif jika google-services.json ada di APK + env ini true. */
 export function isMobilePushEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_MOBILE_PUSH_ENABLED === "true";
+  return process.env.NEXT_PUBLIC_MOBILE_PUSH_ENABLED !== "false";
 }
 
 /** URL absolut untuk navigasi WebView — hindari path relatif ke capacitor://localhost. */

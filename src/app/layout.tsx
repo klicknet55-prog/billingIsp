@@ -57,8 +57,10 @@ export default async function RootLayout({
         >
           <CapacitorSystemChrome />
           <PortalDeepLinkBootstrap />
-          <PushNotificationBootstrap />
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            <PushNotificationBootstrap />
+            {children}
+          </ToastProvider>
         </ThemeProvider>
         <PwaRegister />
       </body>

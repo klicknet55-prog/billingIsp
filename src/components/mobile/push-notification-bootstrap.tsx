@@ -7,11 +7,14 @@ import { registerDevicePushTokenAction } from "@/features/notifications/actions"
 import { isMobilePushEnabled, isNativeCapacitor } from "@/lib/mobile/capacitor-runtime";
 import { resolvePushNavigationPath } from "@/lib/mobile/push-navigation";
 import { getNetManageApp, persistNetManageAppFromUrl } from "@/lib/mobile/use-mobile-shell";
+import { useToast } from "@/components/ui/toast";
 
 type PushPermission = { receive: "granted" | "denied" | "prompt" };
 type PushRegistration = { value: string };
 type PushNotificationPayload = {
   data?: Record<string, unknown>;
+  title?: string;
+  body?: string;
 };
 type PushActionPerformed = {
   notification: PushNotificationPayload;
@@ -21,7 +24,11 @@ type PushNotificationPlugin = {
   requestPermissions?: () => Promise<PushPermission>;
   register?: () => Promise<void>;
   addListener?: (
-    eventName: "registration" | "registrationError" | "pushNotificationActionPerformed",
+    eventName:
+      | "registration"
+      | "registrationError"
+      | "pushNotificationReceived"
+      | "pushNotificationActionPerformed",
     callback: (payload: PushRegistration | PushActionPerformed | unknown) => void
   ) => Promise<{ remove: () => Promise<void> }>;
 };
@@ -70,6 +77,7 @@ async function requestAndRegister(push: PushNotificationPlugin): Promise<void> {
 export function PushNotificationBootstrap() {
   const router = useRouter();
   const pathname = usePathname();
+  const { toast } = useToast();
   const listenersReady = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);
 
@@ -118,6 +126,16 @@ export function PushNotificationBootstrap() {
           console.warn("[push] registrationError", err);
         });
         if (errorHandle) listeners.push(errorHandle);
+
+        const receivedHandle = await push.addListener?.("pushNotificationReceived", (payload) => {
+          const notification = payload as PushNotificationPayload;
+          toast({
+            title: notification.title?.trim() || "Notifikasi baru",
+            description: notification.body?.trim(),
+            variant: "default",
+          });
+        });
+        if (receivedHandle) listeners.push(receivedHandle);
 
         const actionHandle = await push.addListener?.("pushNotificationActionPerformed", (payload) => {
           const action = payload as PushActionPerformed;
