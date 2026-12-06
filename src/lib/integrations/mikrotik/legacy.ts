@@ -2,10 +2,12 @@ import { RouterOSAPI } from "node-routeros";
 import { createLogger } from "@/lib/logger";
 import { isMikrotikEmptyReplyError, isMikrotikUnregisteredTagError, formatMikrotikLegacyError } from "./errors";
 import { ensureLegacyApiEmptyReplyPatch } from "./legacy-patch";
+import { parseRouterOsNumber } from "./types";
 import type {
   HotspotUserInput,
   PppoeSecretInput,
   RouterCredentials,
+  RouterSystemInfo,
   RouterStatus,
 } from "./types";
 
@@ -89,8 +91,23 @@ export async function legacyGetStatus(
     return await withApi(
       r,
       async (api) => {
-        const resource = (await legacyWrite(api,"/system/resource/print")) as Record<string, unknown>[];
-        const uptime = typeof resource[0]?.uptime === "string" ? resource[0].uptime : undefined;
+        const resource = (await legacyWrite(api, "/system/resource/print")) as Record<string, unknown>[];
+        const row = resource[0] ?? {};
+        const uptime = typeof row.uptime === "string" ? row.uptime : undefined;
+        const textField = (key: string) =>
+          typeof row[key] === "string" ? (row[key] as string) : undefined;
+        const system: RouterSystemInfo = {
+          version: textField("version"),
+          boardName: textField("board-name"),
+          architectureName: textField("architecture-name"),
+          platform: textField("platform"),
+          cpu: textField("cpu"),
+          cpuLoad: parseRouterOsNumber(row["cpu-load"]),
+          freeMemoryBytes: parseRouterOsNumber(row["free-memory"]),
+          totalMemoryBytes: parseRouterOsNumber(row["total-memory"]),
+          freeStorageBytes: parseRouterOsNumber(row["free-hdd-space"]),
+          totalStorageBytes: parseRouterOsNumber(row["total-hdd-space"]),
+        };
         let activeUsers = 0;
         try {
           const active = (await legacyWrite(api,"/ppp/active/print")) as unknown[];
@@ -98,7 +115,7 @@ export async function legacyGetStatus(
         } catch {
           /* router hotspot-only mungkin tidak punya ppp */
         }
-        return { online: true, uptime, activeUsers };
+        return { online: true, uptime, activeUsers, system };
       },
       opts
     );
@@ -339,50 +356,64 @@ export async function legacySnapshotConnections(
   return withApi(r, async (api) => {
     if (type === "pppoe") {
       const secrets = (await legacyWrite(api,"/ppp/secret/print")) as Record<string, unknown>[];
-      let active: Record<string, unknown>[] = [];
-      try {
-        active = (await legacyWrite(api,"/ppp/active/print")) as Record<string, unknown>[];
-      } catch {
-        /* hotspot-only router */
-      }
+      const active = (await legacyWrite(api,"/ppp/active/print")) as Record<string, unknown>[];
       const activeNames = new Set(
         active.map((row) => String(row.name ?? "").trim()).filter(Boolean)
       );
-      return secrets
-        .map((s) => String(s.name ?? "").trim())
-        .filter(Boolean)
-        .map((name) => {
-          const row = secrets.find((s) => String(s.name ?? "").trim() === name)!;
-          return {
-            username: name,
-            disabled: parseLegacyDisabled(row.disabled),
-            isOnline: activeNames.has(name),
-          };
-        });
+      const connections = new Map(
+        secrets
+          .map((secret) => {
+            const username = String(secret.name ?? "").trim();
+            return username
+              ? [
+                  username,
+                  {
+                    username,
+                    disabled: parseLegacyDisabled(secret.disabled),
+                    isOnline: activeNames.has(username),
+                  },
+                ] as const
+              : null;
+          })
+          .filter((connection) => connection !== null)
+      );
+      for (const username of activeNames) {
+        if (!connections.has(username)) {
+          connections.set(username, { username, disabled: false, isOnline: true });
+        }
+      }
+      return [...connections.values()];
     }
 
     const users = (await legacyWrite(api,"/ip/hotspot/user/print")) as Record<string, unknown>[];
-    let active: Record<string, unknown>[] = [];
-    try {
-      active = (await legacyWrite(api,"/ip/hotspot/active/print")) as Record<string, unknown>[];
-    } catch {
-      /* ignore */
-    }
+    const active = (await legacyWrite(api,"/ip/hotspot/active/print")) as Record<string, unknown>[];
     const activeNames = new Set(
       active
         .map((row) => String(row.user ?? row.name ?? "").trim())
         .filter(Boolean)
     );
-    return users
-      .map((u) => String(u.name ?? "").trim())
-      .filter(Boolean)
-      .map((name) => {
-        const row = users.find((u) => String(u.name ?? "").trim() === name)!;
-        return {
-          username: name,
-          disabled: parseLegacyDisabled(row.disabled),
-          isOnline: activeNames.has(name),
-        };
-      });
+    const connections = new Map(
+      users
+        .map((user) => {
+          const username = String(user.name ?? "").trim();
+          return username
+            ? [
+                username,
+                {
+                  username,
+                  disabled: parseLegacyDisabled(user.disabled),
+                  isOnline: activeNames.has(username),
+                },
+              ] as const
+            : null;
+        })
+        .filter((connection) => connection !== null)
+    );
+    for (const username of activeNames) {
+      if (!connections.has(username)) {
+        connections.set(username, { username, disabled: false, isOnline: true });
+      }
+    }
+    return [...connections.values()];
   });
 }

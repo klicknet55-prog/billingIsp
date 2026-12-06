@@ -1,9 +1,11 @@
 import { createLogger } from "@/lib/logger";
 import { formatFetchError, readRouterOsError, routerOsFetch } from "./http";
+import { parseRouterOsNumber } from "./types";
 import type {
   HotspotUserInput,
   PppoeSecretInput,
   RouterCredentials,
+  RouterSystemInfo,
   RouterStatus,
 } from "./types";
 
@@ -143,7 +145,31 @@ export async function restGetStatus(
     if (!res.ok) {
       return { online: false, error: await readRouterOsError(res, "Cek status router") };
     }
-    const data = (await res.json()) as { uptime?: string };
+    const data = (await res.json()) as {
+      uptime?: string;
+      version?: string;
+      "board-name"?: string;
+      "architecture-name"?: string;
+      platform?: string;
+      cpu?: string;
+      "cpu-load"?: unknown;
+      "free-memory"?: unknown;
+      "total-memory"?: unknown;
+      "free-hdd-space"?: unknown;
+      "total-hdd-space"?: unknown;
+    };
+    const system: RouterSystemInfo = {
+      version: data.version,
+      boardName: data["board-name"],
+      architectureName: data["architecture-name"],
+      platform: data.platform,
+      cpu: data.cpu,
+      cpuLoad: parseRouterOsNumber(data["cpu-load"]),
+      freeMemoryBytes: parseRouterOsNumber(data["free-memory"]),
+      totalMemoryBytes: parseRouterOsNumber(data["total-memory"]),
+      freeStorageBytes: parseRouterOsNumber(data["free-hdd-space"]),
+      totalStorageBytes: parseRouterOsNumber(data["total-hdd-space"]),
+    };
     let activeUsers = 0;
     try {
       const act = await routerOsFetch(`${baseUrl(r)}/ppp/active`, { headers: authHeader(r) });
@@ -151,7 +177,7 @@ export async function restGetStatus(
     } catch {
       /* abaikan */
     }
-    return { online: true, uptime: data.uptime, activeUsers };
+    return { online: true, uptime: data.uptime, activeUsers, system };
   } catch (err) {
     const msg = formatFetchError(err);
     if (opts?.quiet) {
@@ -291,21 +317,36 @@ export async function restSnapshotConnections(
     if (!secretsRes.ok) {
       throw new Error(await readRouterOsError(secretsRes, "Load PPPoE secrets"));
     }
+    if (!activeRes.ok) {
+      throw new Error(await readRouterOsError(activeRes, "Load active PPPoE sessions"));
+    }
     const secrets = (await secretsRes.json()) as Array<{ name?: string; disabled?: unknown }>;
     const activeNames = new Set<string>();
-    if (activeRes.ok) {
-      const active = (await activeRes.json()) as Array<{ name?: string }>;
-      for (const row of active) {
-        if (row.name?.trim()) activeNames.add(row.name.trim());
+    const active = (await activeRes.json()) as Array<{ name?: string }>;
+    for (const row of active) {
+      if (row.name?.trim()) activeNames.add(row.name.trim());
+    }
+    const connections = new Map(
+      secrets
+        .filter((secret) => secret.name?.trim())
+        .map((secret) => {
+          const username = secret.name!.trim();
+          return [
+            username,
+            {
+              username,
+              disabled: parseDisabled(secret.disabled),
+              isOnline: activeNames.has(username),
+            },
+          ] as const;
+        })
+    );
+    for (const username of activeNames) {
+      if (!connections.has(username)) {
+        connections.set(username, { username, disabled: false, isOnline: true });
       }
     }
-    return secrets
-      .filter((s) => s.name?.trim())
-      .map((s) => ({
-        username: s.name!.trim(),
-        disabled: parseDisabled(s.disabled),
-        isOnline: activeNames.has(s.name!.trim()),
-      }));
+    return [...connections.values()];
   }
 
   const [usersRes, activeRes] = await Promise.all([
@@ -315,20 +356,35 @@ export async function restSnapshotConnections(
   if (!usersRes.ok) {
     throw new Error(await readRouterOsError(usersRes, "Load Hotspot users"));
   }
+  if (!activeRes.ok) {
+    throw new Error(await readRouterOsError(activeRes, "Load active Hotspot sessions"));
+  }
   const users = (await usersRes.json()) as Array<{ name?: string; disabled?: unknown }>;
   const activeNames = new Set<string>();
-  if (activeRes.ok) {
-    const active = (await activeRes.json()) as Array<{ user?: string; name?: string }>;
-    for (const row of active) {
-      const n = (row.user ?? row.name)?.trim();
-      if (n) activeNames.add(n);
+  const active = (await activeRes.json()) as Array<{ user?: string; name?: string }>;
+  for (const row of active) {
+    const n = (row.user ?? row.name)?.trim();
+    if (n) activeNames.add(n);
+  }
+  const connections = new Map(
+    users
+      .filter((user) => user.name?.trim())
+      .map((user) => {
+        const username = user.name!.trim();
+        return [
+          username,
+          {
+            username,
+            disabled: parseDisabled(user.disabled),
+            isOnline: activeNames.has(username),
+          },
+        ] as const;
+      })
+  );
+  for (const username of activeNames) {
+    if (!connections.has(username)) {
+      connections.set(username, { username, disabled: false, isOnline: true });
     }
   }
-  return users
-    .filter((u) => u.name?.trim())
-    .map((u) => ({
-      username: u.name!.trim(),
-      disabled: parseDisabled(u.disabled),
-      isOnline: activeNames.has(u.name!.trim()),
-    }));
+  return [...connections.values()];
 }

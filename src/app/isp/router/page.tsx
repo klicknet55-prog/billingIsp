@@ -138,7 +138,14 @@ export default async function RouterPage({
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="font-medium">{r.nama}</TableCell>
+                  <TableCell className="font-medium">
+                    <Link
+                      href={`/dashboard/router/${encodeURIComponent(r.id)}`}
+                      className="text-primary hover:underline"
+                    >
+                      {r.nama}
+                    </Link>
+                  </TableCell>
                   <TableCell className="hidden font-mono text-xs md:table-cell">
                     {r.ipAddress}:{r.apiPort}
                   </TableCell>

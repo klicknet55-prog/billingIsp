@@ -12,8 +12,29 @@ export interface RouterStatus {
   online: boolean;
   uptime?: string;
   activeUsers?: number;
+  system?: RouterSystemInfo;
   /** Pesan diagnosa saat online=false */
   error?: string;
+}
+
+export interface RouterSystemInfo {
+  version?: string;
+  boardName?: string;
+  architectureName?: string;
+  platform?: string;
+  cpu?: string;
+  cpuLoad?: number;
+  freeMemoryBytes?: number;
+  totalMemoryBytes?: number;
+  freeStorageBytes?: number;
+  totalStorageBytes?: number;
+}
+
+export function parseRouterOsNumber(value: unknown): number | undefined {
+  if (typeof value !== "number" && typeof value !== "string") return undefined;
+  if (typeof value === "string" && value.trim() === "") return undefined;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 /** Opsi probe status — `quiet` menekan log error untuk kegagalan koneksi yang diharapkan. */

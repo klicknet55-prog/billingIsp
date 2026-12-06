@@ -1,9 +1,17 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { paketInternet, packageTenants, pelanggan, odp, routers, subscriptions, type Router } from "@/lib/db/schema";
+import {
+  paketInternet,
+  packageTenants,
+  pelanggan,
+  odp,
+  routers,
+  subscriptions,
+  type Router,
+} from "@/lib/db/schema";
 import { getMikrotikClient } from "@/lib/integrations/mikrotik";
-import type { RouterCredentials } from "@/lib/integrations/mikrotik/types";
+import type { ConnectionSnapshot, RouterCredentials } from "@/lib/integrations/mikrotik/types";
 import { newId } from "@/lib/utils";
 
 export async function listRouters(tenantId: string): Promise<Router[]> {
@@ -244,6 +252,63 @@ export async function getRouterStatusSnapshot(tenantId: string, id: string) {
     lastCheck: new Date().toISOString(),
     activeSessions: typeof status.activeUsers === "number" ? status.activeUsers : null,
     uptime: status.uptime ?? null,
+    system: status.system ?? null,
     error: status.error,
+  };
+}
+
+export async function getRouterConnectionSnapshots(
+  tenantId: string,
+  routerId: string,
+  types: Array<"pppoe" | "hotspot">
+): Promise<{
+  connections: Array<ConnectionSnapshot & { connectionType: "pppoe" | "hotspot" }>;
+  errors: Array<{ connectionType: "pppoe" | "hotspot"; message: string }>;
+} | null> {
+  const router = await getRouterForTenant(tenantId, routerId);
+  if (!router) return null;
+
+  const client = getMikrotikClient();
+  const results: Array<
+    | {
+        connectionType: "pppoe" | "hotspot";
+        connections: ConnectionSnapshot[];
+      }
+    | {
+        connectionType: "pppoe" | "hotspot";
+        error: string;
+      }
+  > = await Promise.all(
+    types.map(async (connectionType) => {
+      try {
+        return {
+          connectionType,
+          connections: await client.snapshotConnections(
+            routerToCredentials(router),
+            connectionType
+          ),
+        };
+      } catch (error) {
+        return {
+          connectionType,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    })
+  );
+
+  return {
+    connections: results.flatMap((result) => {
+      if ("error" in result) return [];
+      return result.connections.map((connection) => ({
+        ...connection,
+        connectionType: result.connectionType,
+      }));
+    }),
+    errors: results.flatMap((result) =>
+      "error" in result
+        ? [{ connectionType: result.connectionType, message: result.error }]
+        : []
+    ),
   };
 }

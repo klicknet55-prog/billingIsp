@@ -21,6 +21,20 @@ export const mikrotikMock: MikrotikClient = {
       online,
       uptime: online ? "3d 12h" : undefined,
       activeUsers: online ? Math.floor(Math.random() * 50) : 0,
+      system: online
+        ? {
+            version: "7.15.3",
+            boardName: "Mock RouterOS",
+            architectureName: "arm",
+            platform: "MikroTik",
+            cpu: "ARM",
+            cpuLoad: 8,
+            freeMemoryBytes: 512 * 1024 * 1024,
+            totalMemoryBytes: 1024 * 1024 * 1024,
+            freeStorageBytes: 256 * 1024 * 1024,
+            totalStorageBytes: 512 * 1024 * 1024,
+          }
+        : undefined,
     };
   },
   async upsertPppoeSecret(router: RouterCredentials, input: PppoeSecretInput) {
