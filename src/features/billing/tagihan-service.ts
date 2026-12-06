@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { aliasedTable, and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   invoices,
@@ -8,7 +8,9 @@ import {
   receiptTagihanLinks,
   tagihan,
   tenants,
+  users,
 } from "@/lib/db/schema";
+import { canCancelRecordedPayment } from "@/features/billing/payment-cancellation";
 import {
   addMonths,
   isPastDue,
@@ -445,16 +447,21 @@ export async function canCatatNunggak(
 }
 
 /** Setelah bayar bulan ini, advance jatuh tempo pelanggan. */
-export async function advancePelangganDueDate(tenantId: string, pelangganId: string) {
+export async function advancePelangganDueDate(
+  tenantId: string,
+  pelangganId: string
+): Promise<Date | null> {
   const cust = await db.query.pelanggan.findFirst({
     where: and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, pelangganId)),
   });
-  if (!cust) return;
+  if (!cust) return null;
   const anchor = cust.tglJatuhTempo ?? cust.tglDaftar ?? cust.createdAt;
+  const nextDueDate = addMonths(anchor, 1);
   await db
     .update(pelanggan)
-    .set({ tglJatuhTempo: addMonths(anchor, 1) })
+    .set({ tglJatuhTempo: nextDueDate })
     .where(and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, pelangganId)));
+  return nextDueDate;
 }
 
 export async function listOutstandingForKolektor(tenantId: string, kolektorId: string) {
@@ -642,6 +649,8 @@ export async function listTagihanPelanggan(
 
 /** Riwayat pembayaran per tagihan (via receipt_tagihan_link). */
 export async function getTagihanPaymentHistory(tenantId: string, pelangganId: string) {
+  const paymentCreator = aliasedTable(users, "payment_creator");
+  const cancellationAdmin = aliasedTable(users, "cancellation_admin");
   const rows = await db
     .select({
       linkId: receiptTagihanLinks.id,
@@ -652,12 +661,29 @@ export async function getTagihanPaymentHistory(tenantId: string, pelangganId: st
       noNota: invoices.noInvoice,
       metode: invoices.metodeBayar,
       paidAt: invoices.tglLunas,
+      receiptCreatedAt: invoices.createdAt,
+      receiptStatus: invoices.status,
+      creatorRole: paymentCreator.role,
+      cancelledAt: invoices.cancelledAt,
+      cancelledByName: cancellationAdmin.nama,
+      cancellationReason: invoices.cancellationReason,
     })
     .from(receiptTagihanLinks)
     .innerJoin(tagihan, eq(receiptTagihanLinks.tagihanId, tagihan.id))
     .innerJoin(invoices, eq(receiptTagihanLinks.receiptId, invoices.id))
+    .leftJoin(paymentCreator, eq(invoices.createdBy, paymentCreator.id))
+    .leftJoin(cancellationAdmin, eq(invoices.cancelledBy, cancellationAdmin.id))
     .where(and(eq(tagihan.tenantId, tenantId), eq(tagihan.pelangganId, pelangganId)))
     .orderBy(desc(invoices.tglLunas));
 
-  return rows;
+  return rows.map((row) => ({
+    ...row,
+    canCancel:
+      row.receiptStatus === "paid" &&
+      canCancelRecordedPayment(
+        row.metode,
+        row.creatorRole,
+        row.receiptCreatedAt
+      ),
+  }));
 }

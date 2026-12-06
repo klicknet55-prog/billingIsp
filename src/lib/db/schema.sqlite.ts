@@ -203,7 +203,7 @@ export const invoices = sqliteTable("invoice", {
     .references(() => pelanggan.id),
   noInvoice: text("no_invoice").notNull(),
   totalTagihan: integer("total_tagihan").notNull().default(0),
-  status: text("status", { enum: ["unpaid", "paid", "overdue"] })
+  status: text("status", { enum: ["unpaid", "paid", "overdue", "cancelled"] })
     .notNull()
     .default("paid"),
   lineItems: text("line_items", { mode: "json" })
@@ -213,6 +213,11 @@ export const invoices = sqliteTable("invoice", {
   tglLunas: integer("tgl_lunas", { mode: "timestamp" }),
   metodeBayar: text("metode_bayar"),
   createdBy: text("created_by").references(() => users.id),
+  cancelledAt: integer("cancelled_at", { mode: "timestamp" }),
+  cancelledBy: text("cancelled_by").references(() => users.id),
+  cancellationReason: text("cancellation_reason"),
+  customerDueDateBefore: integer("customer_due_date_before", { mode: "timestamp" }),
+  customerDueDateAfter: integer("customer_due_date_after", { mode: "timestamp" }),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().default(now),
 });
 

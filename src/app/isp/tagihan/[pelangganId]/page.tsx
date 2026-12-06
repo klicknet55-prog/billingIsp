@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CatatNunggakButton } from "@/features/billing/catat-nunggak-button";
+import { CancelPaymentDialog } from "@/features/billing/cancel-payment-dialog";
 import { PartialPayPanel } from "@/features/billing/partial-pay-panel";
 import { PayTagihanPanel } from "@/features/billing/pay-tagihan-panel";
 import {
@@ -71,6 +72,7 @@ export default async function TagihanPelangganDetailPage({
     summary.bulanIni && isPastDue(summary.bulanIni.dueDate, now);
   const pastDueUnpaid =
     isPastDue(summary.activeDueDate, now) && !summary.hasBulanIni && summary.tunggakan.length === 0;
+  const displayedCancelActions = new Set<string>();
 
   const partialOptions = [
     ...(summary.bulanIni
@@ -242,6 +244,9 @@ export default async function TagihanPelangganDetailPage({
         <Card className="mt-4">
           <CardHeader>
             <CardTitle>Riwayat Pembayaran</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Pembatalan hanya tersedia untuk nota yang dibuat dalam satu bulan terakhir.
+            </p>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
@@ -252,18 +257,48 @@ export default async function TagihanPelangganDetailPage({
                   <TableHead>Periode</TableHead>
                   <TableHead>Nominal</TableHead>
                   <TableHead>Metode</TableHead>
+                  <TableHead>Status / Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {paymentHistory.map((p) => (
-                  <TableRow key={p.linkId}>
-                    <TableCell>{p.paidAt ? formatDate(p.paidAt) : "-"}</TableCell>
-                    <TableCell className="font-mono text-xs">{p.noNota}</TableCell>
-                    <TableCell>{formatTagihanPeriode(p.periode)}</TableCell>
-                    <TableCell>{formatRupiah(p.amount)}</TableCell>
-                    <TableCell>{p.metode ?? "-"}</TableCell>
-                  </TableRow>
-                ))}
+                {paymentHistory.map((p) => {
+                  const showCancelAction =
+                    p.canCancel &&
+                    isAdminOwner &&
+                    !displayedCancelActions.has(p.receiptId);
+                  displayedCancelActions.add(p.receiptId);
+                  return (
+                    <TableRow key={p.linkId}>
+                      <TableCell>{p.paidAt ? formatDate(p.paidAt) : "-"}</TableCell>
+                      <TableCell className="font-mono text-xs">{p.noNota}</TableCell>
+                      <TableCell>{formatTagihanPeriode(p.periode)}</TableCell>
+                      <TableCell>{formatRupiah(p.amount)}</TableCell>
+                      <TableCell>{p.metode ?? "-"}</TableCell>
+                      <TableCell>
+                        {p.receiptStatus === "cancelled" ? (
+                          <div className="space-y-1">
+                            <Badge variant="secondary">Dibatalkan</Badge>
+                            {p.cancellationReason && (
+                              <p className="max-w-56 text-xs text-muted-foreground">
+                                {p.cancellationReason}
+                                {p.cancelledByName ? ` · ${p.cancelledByName}` : ""}
+                                {p.cancelledAt ? ` · ${formatDate(p.cancelledAt)}` : ""}
+                              </p>
+                            )}
+                          </div>
+                        ) : showCancelAction ? (
+                          <CancelPaymentDialog
+                            receiptId={p.receiptId}
+                            noNota={p.noNota}
+                            pelangganId={cust.id}
+                          />
+                        ) : (
+                          <Badge variant="success">Lunas</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </CardContent>

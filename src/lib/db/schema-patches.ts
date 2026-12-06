@@ -29,6 +29,31 @@ export const COLUMN_PATCHES: { table: string; column: string; sql: string }[] = 
     sql: "ALTER TABLE invoice ADD COLUMN pre_due_reminded_at INTEGER",
   },
   {
+    table: "invoice",
+    column: "cancelled_at",
+    sql: "ALTER TABLE invoice ADD COLUMN cancelled_at INTEGER",
+  },
+  {
+    table: "invoice",
+    column: "cancelled_by",
+    sql: "ALTER TABLE invoice ADD COLUMN cancelled_by TEXT REFERENCES user(id)",
+  },
+  {
+    table: "invoice",
+    column: "cancellation_reason",
+    sql: "ALTER TABLE invoice ADD COLUMN cancellation_reason TEXT",
+  },
+  {
+    table: "invoice",
+    column: "customer_due_date_before",
+    sql: "ALTER TABLE invoice ADD COLUMN customer_due_date_before INTEGER",
+  },
+  {
+    table: "invoice",
+    column: "customer_due_date_after",
+    sql: "ALTER TABLE invoice ADD COLUMN customer_due_date_after INTEGER",
+  },
+  {
     table: "paket_internet",
     column: "tipe",
     sql: "ALTER TABLE paket_internet ADD COLUMN tipe TEXT NOT NULL DEFAULT 'pppoe'",

@@ -185,7 +185,7 @@ export const invoices = pgTable("invoice", {
     .references(() => pelanggan.id),
   noInvoice: text("no_invoice").notNull(),
   totalTagihan: integer("total_tagihan").notNull().default(0),
-  status: text("status", { enum: ["unpaid", "paid", "overdue"] })
+  status: text("status", { enum: ["unpaid", "paid", "overdue", "cancelled"] })
     .notNull()
     .default("paid"),
   lineItems: jsonb("line_items").$type<{ periode: string; amount: number; label: string }[]>(),
@@ -194,6 +194,11 @@ export const invoices = pgTable("invoice", {
   tglLunas: timestamp("tgl_lunas", { withTimezone: true }),
   metodeBayar: text("metode_bayar"),
   createdBy: text("created_by").references(() => users.id),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  cancelledBy: text("cancelled_by").references(() => users.id),
+  cancellationReason: text("cancellation_reason"),
+  customerDueDateBefore: timestamp("customer_due_date_before", { withTimezone: true }),
+  customerDueDateAfter: timestamp("customer_due_date_after", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

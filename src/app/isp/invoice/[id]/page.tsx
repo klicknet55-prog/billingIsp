@@ -9,8 +9,18 @@ import { requireUser } from "@/lib/auth";
 import { formatDate, formatRupiah } from "@/lib/utils";
 import { PrintButton } from "./print-button";
 
-const statusVariant = { unpaid: "warning", paid: "success", overdue: "destructive" } as const;
-const statusLabel = { unpaid: "Belum bayar", paid: "Lunas", overdue: "Jatuh tempo" } as const;
+const statusVariant = {
+  unpaid: "warning",
+  paid: "success",
+  overdue: "destructive",
+  cancelled: "secondary",
+} as const;
+const statusLabel = {
+  unpaid: "Belum bayar",
+  paid: "Lunas",
+  overdue: "Jatuh tempo",
+  cancelled: "Dibatalkan",
+} as const;
 
 export default async function InvoiceDetailPage({
   params,
@@ -31,7 +41,7 @@ export default async function InvoiceDetailPage({
             <ArrowLeft /> Kembali
           </Link>
         </Button>
-        <PrintButton />
+        {inv.status !== "cancelled" && <PrintButton />}
       </div>
 
       <Card>
@@ -85,6 +95,19 @@ export default async function InvoiceDetailPage({
               </p>
             )}
           </div>
+          {inv.status === "cancelled" && (
+            <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
+              <p className="font-medium">Pembayaran ini telah dibatalkan.</p>
+              {inv.cancelledAt && (
+                <p className="mt-1 text-muted-foreground">
+                  Waktu pembatalan: {formatDate(inv.cancelledAt)}
+                </p>
+              )}
+              {inv.cancellationReason && (
+                <p className="mt-1 text-muted-foreground">Alasan: {inv.cancellationReason}</p>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

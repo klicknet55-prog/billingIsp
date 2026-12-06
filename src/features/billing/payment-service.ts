@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   invoices,
@@ -9,6 +9,7 @@ import {
   pelanggan,
   receiptTagihanLinks,
   tagihan,
+  users,
 } from "@/lib/db/schema";
 import { setIsolasi } from "@/features/customers/service";
 import {
@@ -16,6 +17,7 @@ import {
   resolveTagihanStatusAfterPayment,
   tagihanBalance,
 } from "@/features/billing/tagihan-balance";
+import { canCancelRecordedPayment } from "@/features/billing/payment-cancellation";
 import {
   advancePelangganDueDate,
   getTagihanSummary,
@@ -104,9 +106,9 @@ async function finalizePaymentSideEffects(input: {
   const paidCurrentPeriod = input.payable.some(
     (t) => input.summary.bulanIni && t.id === input.summary.bulanIni.id && t.status === "paid"
   );
-  if (paidCurrentPeriod) {
-    await advancePelangganDueDate(input.tenantId, input.pelangganId);
-  }
+  const advancedDueDate = paidCurrentPeriod
+    ? await advancePelangganDueDate(input.tenantId, input.pelangganId)
+    : null;
 
   const stillOutstanding = await getTagihanSummary(input.tenantId, input.pelangganId);
   let reactivated = false;
@@ -114,7 +116,7 @@ async function finalizePaymentSideEffects(input: {
     if (input.custWasIsolated) reactivated = true;
     await setIsolasi(input.tenantId, input.pelangganId, false);
   }
-  return { reactivated };
+  return { reactivated, advancedDueDate };
 }
 
 export async function payTagihan(
@@ -204,6 +206,153 @@ export async function payPartialTagihan(
   });
 }
 
+export async function cancelRecordedPayment(
+  tenantId: string,
+  receiptId: string,
+  cancelledBy: string,
+  reason: string
+): Promise<{ pelangganId: string; noNota: string }> {
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 5) {
+    throw new Error("Alasan pembatalan minimal 5 karakter.");
+  }
+  if (normalizedReason.length > 500) {
+    throw new Error("Alasan pembatalan maksimal 500 karakter.");
+  }
+  if (!receiptId.trim()) throw new Error("Nota pembayaran tidak valid.");
+
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const [receipt] = await tx
+      .select()
+      .from(invoices)
+      .where(and(eq(invoices.tenantId, tenantId), eq(invoices.id, receiptId)))
+      .limit(1);
+    if (!receipt || receipt.status !== "paid") {
+      throw new Error("Nota tidak ditemukan atau sudah dibatalkan.");
+    }
+
+    const creatorRole = receipt.createdBy
+      ? (
+          await tx
+            .select({ role: users.role })
+            .from(users)
+            .where(and(eq(users.tenantId, tenantId), eq(users.id, receipt.createdBy)))
+            .limit(1)
+        )[0]?.role
+      : null;
+    if (!canCancelRecordedPayment(receipt.metodeBayar, creatorRole, receipt.createdAt, now)) {
+      throw new Error(
+        "Hanya pembayaran tunai atau pembayaran yang dicatat admin yang dapat dibatalkan."
+      );
+    }
+
+    const linkedBills = await tx
+      .select({ link: receiptTagihanLinks, bill: tagihan })
+      .from(receiptTagihanLinks)
+      .innerJoin(tagihan, eq(receiptTagihanLinks.tagihanId, tagihan.id))
+      .where(
+        and(
+          eq(receiptTagihanLinks.receiptId, receipt.id),
+          eq(tagihan.tenantId, tenantId),
+          eq(tagihan.pelangganId, receipt.pelangganId)
+        )
+      );
+    if (linkedBills.length === 0) {
+      throw new Error("Nota ini tidak memiliki alokasi tagihan yang dapat dibatalkan.");
+    }
+
+    const cancelled = await tx
+      .update(invoices)
+      .set({
+        status: "cancelled",
+        cancelledAt: now,
+        cancelledBy,
+        cancellationReason: normalizedReason,
+      })
+      .where(
+        and(
+          eq(invoices.tenantId, tenantId),
+          eq(invoices.id, receipt.id),
+          eq(invoices.status, "paid")
+        )
+      )
+      .returning({ id: invoices.id });
+    if (cancelled.length === 0) {
+      throw new Error("Nota sudah berubah. Muat ulang halaman lalu coba kembali.");
+    }
+
+    for (const { link, bill } of linkedBills) {
+      const amountPaid = Math.max(0, (bill.amountPaid ?? 0) - link.amount);
+      const wasOverdue =
+        bill.status === "tunggakan" || startOfDay(bill.dueDate) < startOfDay(now);
+      const status = resolveTagihanStatusAfterPayment(
+        { amount: bill.amount, amountPaid },
+        wasOverdue
+      );
+      const [latestReceipt] = await tx
+        .select({
+          id: invoices.id,
+          paidAt: invoices.tglLunas,
+          method: invoices.metodeBayar,
+        })
+        .from(receiptTagihanLinks)
+        .innerJoin(invoices, eq(receiptTagihanLinks.receiptId, invoices.id))
+        .where(
+          and(
+            eq(receiptTagihanLinks.tagihanId, bill.id),
+            eq(invoices.tenantId, tenantId),
+            eq(invoices.status, "paid")
+          )
+        )
+        .orderBy(desc(invoices.tglLunas))
+        .limit(1);
+
+      const updatedBills = await tx
+        .update(tagihan)
+        .set({
+          amountPaid,
+          status,
+          receiptId: status === "paid" ? latestReceipt?.id ?? null : null,
+          paidAt: status === "paid" ? latestReceipt?.paidAt ?? null : null,
+          metodeBayar: latestReceipt?.method ?? null,
+        })
+        .where(
+          and(
+            eq(tagihan.tenantId, tenantId),
+            eq(tagihan.id, bill.id),
+            eq(tagihan.status, bill.status),
+            eq(tagihan.amountPaid, bill.amountPaid)
+          )
+        )
+        .returning({ id: tagihan.id });
+      if (updatedBills.length === 0) {
+        throw new Error("Tagihan sedang berubah. Muat ulang halaman lalu coba kembali.");
+      }
+    }
+
+    if (receipt.customerDueDateAfter) {
+      const [customer] = await tx
+        .select({ tglJatuhTempo: pelanggan.tglJatuhTempo })
+        .from(pelanggan)
+        .where(and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, receipt.pelangganId)))
+        .limit(1);
+      if (
+        customer?.tglJatuhTempo &&
+        customer.tglJatuhTempo.getTime() === receipt.customerDueDateAfter.getTime()
+      ) {
+        await tx
+          .update(pelanggan)
+          .set({ tglJatuhTempo: receipt.customerDueDateBefore })
+          .where(and(eq(pelanggan.tenantId, tenantId), eq(pelanggan.id, receipt.pelangganId)));
+      }
+    }
+
+    log.info(`Nota ${receipt.noInvoice} dibatalkan oleh ${cancelledBy}: ${normalizedReason}`);
+    return { pelangganId: receipt.pelangganId, noNota: receipt.noInvoice };
+  });
+}
+
 async function executeTagihanPayments(input: {
   tenantId: string;
   pelangganId: string;
@@ -260,6 +409,7 @@ async function executeTagihanPayments(input: {
       paketInternetId: true,
       diskonRegulerTipe: true,
       diskonRegulerNilai: true,
+      tglJatuhTempo: true,
     },
   });
   const customerPackage = custBefore?.paketInternetId
@@ -419,13 +569,22 @@ async function executeTagihanPayments(input: {
       paymentMethod: input.metode,
     });
 
-    const { reactivated } = await finalizePaymentSideEffects({
+    const { reactivated, advancedDueDate } = await finalizePaymentSideEffects({
       tenantId: input.tenantId,
       pelangganId: input.pelangganId,
       payable: updatedTagihan,
       summary: input.summary,
       custWasIsolated: !!custBefore?.isIsolated,
     });
+    if (advancedDueDate) {
+      await db
+        .update(invoices)
+        .set({
+          customerDueDateBefore: custBefore?.tglJatuhTempo ?? null,
+          customerDueDateAfter: advancedDueDate,
+        })
+        .where(eq(invoices.id, receiptId));
+    }
 
     await db
       .update(paymentAttempts)

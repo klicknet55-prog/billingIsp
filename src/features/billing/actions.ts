@@ -2,7 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { payTagihan, payPartialTagihan } from "@/features/billing/payment-service";
+import {
+  cancelRecordedPayment,
+  payTagihan,
+  payPartialTagihan,
+} from "@/features/billing/payment-service";
 import {
   catatNunggakPelanggan,
   getTagihanSummary,
@@ -112,6 +116,41 @@ export async function payPartialTagihanAction(formData: FormData) {
     if (isNextRedirectError(err)) throw err;
     const msg = err instanceof Error ? err.message : "Pembayaran gagal.";
     redirect(`/dashboard/tagihan/${pelangganId}?error=${encodeURIComponent(msg)}`);
+  }
+}
+
+export async function cancelRecordedPaymentAction(formData: FormData) {
+  const user = await requireUser(["owner", "admin"]);
+  const receiptId = String(formData.get("receiptId") ?? "").trim();
+  const pelangganId = String(formData.get("pelangganId") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "");
+
+  try {
+    const result = await cancelRecordedPayment(
+      user.tenantId!,
+      receiptId,
+      user.id,
+      reason
+    );
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/tagihan");
+    revalidatePath(`/dashboard/tagihan/${result.pelangganId}`);
+    revalidatePath("/dashboard/invoice");
+    revalidatePath(`/dashboard/nota/${receiptId}`);
+    revalidatePath("/dashboard/pelanggan");
+    revalidatePath("/portal/tagihan");
+    redirect(
+      `/dashboard/tagihan/${result.pelangganId}?msg=${encodeURIComponent(
+        `Pembayaran ${result.noNota} dibatalkan. Tagihan terkait sudah diperbarui.`
+      )}`
+    );
+  } catch (err) {
+    if (isNextRedirectError(err)) throw err;
+    const msg = err instanceof Error ? err.message : "Pembatalan pembayaran gagal.";
+    const destination = pelangganId
+      ? `/dashboard/tagihan/${encodeURIComponent(pelangganId)}`
+      : "/dashboard/tagihan";
+    redirect(`${destination}?error=${encodeURIComponent(msg)}`);
   }
 }
 
