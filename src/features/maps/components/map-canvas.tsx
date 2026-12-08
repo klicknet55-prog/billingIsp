@@ -154,7 +154,8 @@ export function MapCanvas({
       13
     );
     L.tileLayer(getMapTileUrl(), {
-      attribution: "&copy; OpenStreetMap",
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       maxZoom: 19,
     }).addTo(map);
 

@@ -227,7 +227,7 @@ Service agregator `src/features/maps/service.ts`:
 
 | Kebutuhan | Solusi | Biaya API |
 |-----------|--------|-----------|
-| Tampil peta interaktif | Leaflet + tile OSM (`{s}.tile.openstreetmap.org`) | Gratis* |
+| Tampil peta interaktif | Leaflet + tile OSM (`tile.openstreetmap.org`) | Gratis* |
 | Marker ODP & pelanggan | GeoJSON dari DB | Gratis |
 | Warna status modem | CSS/divIcon Leaflet | Gratis |
 | Navigasi ke lokasi | Tetap link eksternal `maps.google.com/dir` (sudah ada) | Gratis |
@@ -282,7 +282,7 @@ Env `.env.example`:
 
 ```env
 # Peta ISP — tile gratis OSM (default). Ganti jika pakai provider tile sendiri.
-NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+NEXT_PUBLIC_MAP_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png
 MAP_MODEM_CACHE_SECONDS=180
 # NEXT_PUBLIC_MAPS_API_KEY tetap opsional/kosong — tidak dipakai fitur peta ini
 ```

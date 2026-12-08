@@ -48,7 +48,7 @@ MIKROTIK_DRIVER=real          # mock | real
 MIKROTIK_TLS_INSECURE=true    # wajib jika akses router via IP + sertifikat self-signed
 DATABASE_URL=./netmanage.db
 AUTH_SECRET=...               # ganti di production
-NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+NEXT_PUBLIC_MAP_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png
 MAP_MODEM_CACHE_SECONDS=180
 ```
 

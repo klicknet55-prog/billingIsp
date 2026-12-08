@@ -2,7 +2,7 @@
 export function getMapTileUrl(): string {
   return (
     process.env.NEXT_PUBLIC_MAP_TILE_URL ??
-    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
   );
 }
 
