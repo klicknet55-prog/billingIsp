@@ -24,16 +24,18 @@ const log = createLogger("jobs");
 const DAY = 24 * 60 * 60 * 1000;
 let billingSendCount = 0;
 
-async function notifyPelangganWa(phone: string, message: string, tenantId: string) {
+async function notifyPelangganWa(phone: string, message: string, tenantId: string): Promise<boolean> {
   const { tenantHasSaasFeature } = await import("@/features/tenants/saas-access");
-  if (!(await tenantHasSaasFeature(tenantId, "whatsapp"))) return;
+  if (!(await tenantHasSaasFeature(tenantId, "whatsapp"))) return false;
   try {
     await waitBeforeSend();
     await getWhatsAppClient().sendNotification(phone, message, tenantId);
     billingSendCount++;
     await paceAfterSend(billingSendCount);
+    return true;
   } catch (err) {
     log.warn(`WA gagal ke ${phone}: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
   }
 }
 
@@ -149,8 +151,18 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
     ({ t, reminderDays }) => t.dueDate <= new Date(now.getTime() + reminderDays * DAY)
   );
 
+  const preDueRemindedPelanggan = new Set<string>();
   for (const { t, noWa, pelangganId } of upcoming) {
     if (tagihanBalance(t) <= 0) continue;
+    const key = `${t.tenantId}:${pelangganId}`;
+    if (preDueRemindedPelanggan.has(key)) continue;
+    const claimed = await db
+      .update(tagihan)
+      .set({ preDueRemindedAt: now })
+      .where(and(eq(tagihan.id, t.id), isNull(tagihan.preDueRemindedAt)))
+      .returning({ id: tagihan.id });
+    if (claimed.length === 0) continue;
+    preDueRemindedPelanggan.add(key);
     try {
       const msg = await formatInvoiceMessageFromTemplate(t.tenantId, pelangganId, {
         periode: t.periode,
@@ -160,10 +172,13 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
         kind: "pre_due",
         payUrl: await portalPayLink(t.tenantId, pelangganId),
       });
-      await notifyPelangganWa(noWa, msg, t.tenantId);
-      await db.update(tagihan).set({ preDueRemindedAt: now }).where(eq(tagihan.id, t.id));
-      result.preDueReminded++;
+      if (await notifyPelangganWa(noWa, msg, t.tenantId)) {
+        result.preDueReminded++;
+      } else {
+        await db.update(tagihan).set({ preDueRemindedAt: null }).where(eq(tagihan.id, t.id));
+      }
     } catch (err) {
+      await db.update(tagihan).set({ preDueRemindedAt: null }).where(eq(tagihan.id, t.id));
       log.warn(`Reminder gagal ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -182,7 +197,8 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
       and(
         eq(tenants.status, "active"),
         lt(tagihan.dueDate, today),
-        eq(tagihan.status, "tunggakan")
+        eq(tagihan.status, "tunggakan"),
+        isNull(tagihan.overdueRemindedAt)
       )
     );
 
@@ -194,6 +210,12 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
 
     const key = `${t.tenantId}:${pelangganId}`;
     if (remindedPelanggan.has(key)) continue;
+    const claimed = await db
+      .update(tagihan)
+      .set({ overdueRemindedAt: now })
+      .where(and(eq(tagihan.id, t.id), isNull(tagihan.overdueRemindedAt)))
+      .returning({ id: tagihan.id });
+    if (claimed.length === 0) continue;
     remindedPelanggan.add(key);
     try {
       const msg = await formatInvoiceMessageFromTemplate(t.tenantId, pelangganId, {
@@ -205,10 +227,14 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
         payUrl: await portalPayLink(t.tenantId, pelangganId),
         daysPastDue: past,
       });
-      await notifyPelangganWa(noWa, msg, t.tenantId);
-      result.reminded++;
-    } catch {
-      /* logged in notifyPelangganWa */
+      if (await notifyPelangganWa(noWa, msg, t.tenantId)) {
+        result.reminded++;
+      } else {
+        await db.update(tagihan).set({ overdueRemindedAt: null }).where(eq(tagihan.id, t.id));
+      }
+    } catch (err) {
+      await db.update(tagihan).set({ overdueRemindedAt: null }).where(eq(tagihan.id, t.id));
+      log.warn(`Pengingat jatuh tempo gagal ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -230,6 +256,7 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
       )
     );
 
+  const dunning2RemindedPelanggan = new Set<string>();
   for (const { t, noWa, pelangganId, dunningStep2Days } of dunning2Rows) {
     if (tagihanBalance(t) <= 0) continue;
     const past = daysPastDue(t.dueDate, now);
@@ -237,6 +264,15 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
     if (!OUTSTANDING_TAGIHAN_STATUSES.includes(t.status as (typeof OUTSTANDING_TAGIHAN_STATUSES)[number])) {
       continue;
     }
+    const key = `${t.tenantId}:${pelangganId}`;
+    if (dunning2RemindedPelanggan.has(key)) continue;
+    const claimed = await db
+      .update(tagihan)
+      .set({ dunningStep2At: now })
+      .where(and(eq(tagihan.id, t.id), isNull(tagihan.dunningStep2At)))
+      .returning({ id: tagihan.id });
+    if (claimed.length === 0) continue;
+    dunning2RemindedPelanggan.add(key);
     try {
       const msg = await formatInvoiceMessageFromTemplate(t.tenantId, pelangganId, {
         periode: t.periode,
@@ -247,10 +283,13 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
         payUrl: await portalPayLink(t.tenantId, pelangganId),
         daysPastDue: past,
       });
-      await notifyPelangganWa(noWa, msg, t.tenantId);
-      await db.update(tagihan).set({ dunningStep2At: now }).where(eq(tagihan.id, t.id));
-      result.dunningStep2++;
+      if (await notifyPelangganWa(noWa, msg, t.tenantId)) {
+        result.dunningStep2++;
+      } else {
+        await db.update(tagihan).set({ dunningStep2At: null }).where(eq(tagihan.id, t.id));
+      }
     } catch (err) {
+      await db.update(tagihan).set({ dunningStep2At: null }).where(eq(tagihan.id, t.id));
       log.warn(`Dunning step 2 gagal ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -273,6 +312,7 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
       )
     );
 
+  const dunningFinalRemindedPelanggan = new Set<string>();
   for (const { t, noWa, pelangganId, isolationDays } of finalRows) {
     if (tagihanBalance(t) <= 0) continue;
     const past = daysPastDue(t.dueDate, now);
@@ -280,6 +320,15 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
     if (!OUTSTANDING_TAGIHAN_STATUSES.includes(t.status as (typeof OUTSTANDING_TAGIHAN_STATUSES)[number])) {
       continue;
     }
+    const key = `${t.tenantId}:${pelangganId}`;
+    if (dunningFinalRemindedPelanggan.has(key)) continue;
+    const claimed = await db
+      .update(tagihan)
+      .set({ dunningFinalAt: now })
+      .where(and(eq(tagihan.id, t.id), isNull(tagihan.dunningFinalAt)))
+      .returning({ id: tagihan.id });
+    if (claimed.length === 0) continue;
+    dunningFinalRemindedPelanggan.add(key);
     try {
       const msg = await formatInvoiceMessageFromTemplate(t.tenantId, pelangganId, {
         periode: t.periode,
@@ -290,10 +339,13 @@ export async function runBillingCycle(): Promise<BillingCycleResult> {
         payUrl: await portalPayLink(t.tenantId, pelangganId),
         daysPastDue: past,
       });
-      await notifyPelangganWa(noWa, msg, t.tenantId);
-      await db.update(tagihan).set({ dunningFinalAt: now }).where(eq(tagihan.id, t.id));
-      result.dunningFinal++;
+      if (await notifyPelangganWa(noWa, msg, t.tenantId)) {
+        result.dunningFinal++;
+      } else {
+        await db.update(tagihan).set({ dunningFinalAt: null }).where(eq(tagihan.id, t.id));
+      }
     } catch (err) {
+      await db.update(tagihan).set({ dunningFinalAt: null }).where(eq(tagihan.id, t.id));
       log.warn(`Dunning final gagal ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }

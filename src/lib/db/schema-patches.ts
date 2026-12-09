@@ -200,6 +200,11 @@ export const COLUMN_PATCHES: { table: string; column: string; sql: string }[] = 
   },
   {
     table: "tagihan",
+    column: "overdue_reminded_at",
+    sql: "ALTER TABLE tagihan ADD COLUMN overdue_reminded_at INTEGER",
+  },
+  {
+    table: "tagihan",
     column: "dunning_step2_at",
     sql: "ALTER TABLE tagihan ADD COLUMN dunning_step2_at INTEGER",
   },

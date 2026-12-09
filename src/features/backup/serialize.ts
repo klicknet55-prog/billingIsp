@@ -23,6 +23,7 @@ const TIMESTAMP_KEYS = new Set([
   "tglJatuhTempo",
   "tglLunas",
   "dueDate",
+  "overdueRemindedAt",
   "preDueRemindedAt",
   "dunningStep2At",
   "dunningFinalAt",

@@ -240,6 +240,7 @@ export const tagihan = sqliteTable("tagihan", {
     .default("open"),
   amountPaid: integer("amount_paid").notNull().default(0),
   receiptId: text("receipt_id").references(() => invoices.id),
+  overdueRemindedAt: integer("overdue_reminded_at", { mode: "timestamp" }),
   preDueRemindedAt: integer("pre_due_reminded_at", { mode: "timestamp" }),
   dunningStep2At: integer("dunning_step2_at", { mode: "timestamp" }),
   dunningFinalAt: integer("dunning_final_at", { mode: "timestamp" }),

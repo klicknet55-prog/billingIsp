@@ -222,6 +222,7 @@ export const tagihan = pgTable(
       .default("open"),
     amountPaid: integer("amount_paid").notNull().default(0),
     receiptId: text("receipt_id").references(() => invoices.id),
+    overdueRemindedAt: timestamp("overdue_reminded_at", { withTimezone: true }),
     preDueRemindedAt: timestamp("pre_due_reminded_at", { withTimezone: true }),
     dunningStep2At: timestamp("dunning_step2_at", { withTimezone: true }),
     dunningFinalAt: timestamp("dunning_final_at", { withTimezone: true }),
