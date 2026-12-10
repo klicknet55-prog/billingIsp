@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { sessions } from "@/lib/db/schema";
+import { isSessionCookieSecure } from "./session-cookie";
 
 const COOKIE_NAME = "nm_session";
 const SESSION_DAYS = 30;
@@ -28,7 +29,7 @@ export async function createSession(data: Omit<SessionData, "id">): Promise<stri
   store.set(COOKIE_NAME, id, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isSessionCookieSecure(),
     path: "/",
     maxAge: SESSION_DAYS * 24 * 60 * 60,
   });
