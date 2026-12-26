@@ -17,8 +17,26 @@ Repository menyediakan installer berulang untuk Debian/Ubuntu:
 cd <direktori-aplikasi>
 sudo APP_USER=netmanage DOMAIN=bill.example.com CERTBOT_EMAIL=admin@example.com \
   DB_PASSWORD='password-kuat' \
-  bash scripts/install-production-postgres-systemd.sh
+  bash scripts/install-production-postgres-systemd.sh --setup-mode wizard
 ```
+
+Mode default adalah `wizard`: installer membuat PostgreSQL, `.env`, build,
+systemd, Nginx/HTTPS, tetapi tidak menjalankan migrasi database. Database
+disiapkan dari `/install` untuk instalasi baru, migrasi SQLite, atau restore
+PostgreSQL ke database kosong.
+
+Untuk deployment production yang menjalankan migrasi database otomatis:
+
+```bash
+sudo bash scripts/install-production-postgres-systemd.sh \
+  --setup-mode production \
+  --app-user netmanage \
+  --domain bill.example.com \
+  --db-password 'password-kuat'
+```
+
+`--skip-db-migrate` adalah alias mode `wizard`; `--migrate-db` adalah alias
+mode `production`.
 
 Jika variabel tidak diberikan, installer akan meminta user aplikasi/domain/password
 secara interaktif. Installer menjalankan pengecekan stack, memasang paket,

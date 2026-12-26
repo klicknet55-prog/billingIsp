@@ -8,6 +8,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CHECK_ONLY=false
 SKIP_HTTPS=false
 CERTBOT_EMAIL="${CERTBOT_EMAIL:-}"
+SETUP_MODE="${SETUP_MODE:-wizard}"
 
 usage() {
   cat <<'EOF'
@@ -16,6 +17,9 @@ Usage: sudo bash scripts/install-production-postgres-systemd.sh [options]
 Options:
   --check-only          Jalankan pemeriksaan pra-instalasi saja
   --skip-https          Lewati konfigurasi dan pemeriksaan Certbot/HTTPS
+  --setup-mode MODE     wizard (default: tanpa migrasi DB) atau production
+  --skip-db-migrate     Alias --setup-mode wizard
+  --migrate-db          Alias --setup-mode production
   --email EMAIL         Email registrasi Certbot
   --app-user USER       User OS untuk aplikasi
   --domain DOMAIN       Domain aplikasi
@@ -28,6 +32,12 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --check-only) CHECK_ONLY=true; shift ;;
     --skip-https) SKIP_HTTPS=true; shift ;;
+    --setup-mode)
+      SETUP_MODE="${2:-}"
+      shift 2
+      ;;
+    --skip-db-migrate) SETUP_MODE=wizard; shift ;;
+    --migrate-db) SETUP_MODE=production; shift ;;
     --email) CERTBOT_EMAIL="${2:-}"; shift 2 ;;
     --app-user) APP_USER="${2:-}"; shift 2 ;;
     --domain) DOMAIN="${2:-}"; shift 2 ;;
@@ -36,6 +46,14 @@ while [[ $# -gt 0 ]]; do
     *) echo "Opsi tidak dikenal: $1" >&2; usage; exit 2 ;;
   esac
 done
+
+case "${SETUP_MODE}" in
+  wizard|production) ;;
+  *)
+    echo "SETUP_MODE tidak valid: ${SETUP_MODE}. Gunakan wizard atau production." >&2
+    exit 2
+    ;;
+esac
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -282,9 +300,17 @@ build_app() {
   cd "${PROJECT_ROOT}"
   runuser -u "${APP_USER}" -- env -C "${PROJECT_ROOT}" npm ci --include=dev
   runuser -u "${APP_USER}" -- env -C "${PROJECT_ROOT}" npm run uploads:ensure-dirs
-  runuser -u "${APP_USER}" -- env -C "${PROJECT_ROOT}" npm run db:migrate:pg
+  if [[ "${SETUP_MODE}" == "production" ]]; then
+    runuser -u "${APP_USER}" -- env -C "${PROJECT_ROOT}" npm run db:migrate:pg
+  else
+    log_info "Mode wizard aktif: migrasi database dilewati dan akan dipilih dari /install."
+  fi
   runuser -u "${APP_USER}" -- env -C "${PROJECT_ROOT}" npm run build
-  log_ok "Migrasi PostgreSQL dan build selesai."
+  if [[ "${SETUP_MODE}" == "production" ]]; then
+    log_ok "Migrasi PostgreSQL dan build selesai."
+  else
+    log_ok "Build selesai (database akan disiapkan lewat wizard)."
+  fi
 }
 
 setup_systemd_services() {
