@@ -26,6 +26,8 @@ import {
   runDataSetupAction,
   runSchemaMigrationAction,
   saveInstallEnvAction,
+  restorePostgresBackupAction,
+  uploadPostgresBackupAction,
   uploadSqliteBackupAction,
 } from "@/features/install/actions";
 import type { DataSourceMode, RequirementCheck } from "@/features/install/types";
@@ -65,6 +67,7 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
   const [schemaDone, setSchemaDone] = useState(false);
   const [dataMode, setDataMode] = useState<DataSourceMode>("fresh");
   const [sqlitePreview, setSqlitePreview] = useState<{ name: string; rows: number }[] | null>(null);
+  const [postgresUpload, setPostgresUpload] = useState<{ filename: string; size: number } | null>(null);
   const [migrationSummary, setMigrationSummary] = useState<string | null>(null);
   const [superadminEmails, setSuperadminEmails] = useState<string[]>([]);
   const [dataDone, setDataDone] = useState(false);
@@ -131,6 +134,11 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
   }
 
   function handleRunSchema() {
+    if (dataMode === "postgres") {
+      setSchemaDone(true);
+      goNext();
+      return;
+    }
     startTransition(async () => {
       setError(null);
       const res = await runSchemaMigrationAction(databaseUrl);
@@ -159,7 +167,42 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
     });
   }
 
+  function handleUploadPostgres(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.set("file", file);
+    startTransition(async () => {
+      setError(null);
+      const res = await uploadPostgresBackupAction(fd);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setPostgresUpload(res.data!);
+    });
+  }
+
   function handleDataSetup() {
+    if (dataMode === "postgres") {
+      startTransition(async () => {
+        setError(null);
+        const res = await restorePostgresBackupAction(databaseUrl);
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setDataDone(true);
+        setMigrationSummary("Backup PostgreSQL berhasil direstore.");
+        setSuperadminEmails(res.data!.superadminEmails);
+        if (res.data!.superadminCount > 0) {
+          await finishInstall(res.data!.superadminEmails[0] ?? adminEmail);
+        } else {
+          goNext();
+        }
+      });
+      return;
+    }
     startTransition(async () => {
       setError(null);
       const res = await runDataSetupAction(databaseUrl, dataMode);
@@ -357,13 +400,31 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
       {step === "schema" && (
         <Card>
           <CardHeader>
-            <CardTitle>Migrasi schema PostgreSQL</CardTitle>
+            <CardTitle>Schema dan sumber data</CardTitle>
             <CardDescription>
-              Menjalankan <code className="text-xs">drizzle-kit migrate</code> untuk membuat tabel
-              di database kosong.
+              Pilih sumber data sebelum schema diproses. Restore PostgreSQL hanya untuk database kosong yang diprovision admin.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {([
+                ["fresh", "Instalasi baru", "Fresh + schema default"],
+                ["sqlite", "Migrasi SQLite", "Migrasi dari file .db"],
+                ["postgres", "Restore PostgreSQL", "Restore .sql ke database kosong"],
+              ] as const).map(([mode, title, description]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setDataMode(mode)}
+                  className={`rounded-lg border p-3 text-left transition-colors ${
+                    dataMode === mode ? "border-primary bg-primary/5" : "hover:bg-muted/50"
+                  }`}
+                >
+                  <p className="font-medium">{title}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+                </button>
+              ))}
+            </div>
             {schemaDone && (
               <p className="text-sm text-primary">Schema sudah diterapkan.</p>
             )}
@@ -373,7 +434,7 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
               </Button>
               <Button type="button" onClick={handleRunSchema} disabled={pending}>
                 {pending ? <Loader2 className="animate-spin" /> : null}
-                Jalankan migrasi schema
+                {dataMode === "postgres" ? "Lewati migrasi lalu restore" : "Jalankan migrasi schema"}
               </Button>
             </div>
           </CardContent>
@@ -385,37 +446,10 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
           <CardHeader>
             <CardTitle>Sumber data</CardTitle>
             <CardDescription>
-              Instalasi baru atau impor backup SQLite production (termasuk pelanggan semua tenant).
+              Lanjutkan sumber data yang dipilih pada langkah sebelumnya.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setDataMode("fresh")}
-                className={`rounded-lg border p-4 text-left transition-colors ${
-                  dataMode === "fresh" ? "border-primary bg-primary/5" : "hover:bg-muted/50"
-                }`}
-              >
-                <p className="font-medium">Instalasi baru</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Paket SaaS default + platform settings. Tanpa data tenant.
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDataMode("sqlite")}
-                className={`rounded-lg border p-4 text-left transition-colors ${
-                  dataMode === "sqlite" ? "border-primary bg-primary/5" : "hover:bg-muted/50"
-                }`}
-              >
-                <p className="font-medium">Migrasi dari SQLite</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Upload file <code>.db</code> backup — pelanggan, tagihan, tenant, dll.
-                </p>
-              </button>
-            </div>
-
             {dataMode === "sqlite" && (
               <div className="space-y-3 rounded-md border p-4">
                 <Label htmlFor="sqliteFile">File backup SQLite (.db)</Label>
@@ -431,6 +465,25 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
                 )}
               </div>
             )}
+            {dataMode === "postgres" && (
+              <div className="space-y-3 rounded-md border p-4">
+                <Label htmlFor="postgresFile">File backup PostgreSQL plain SQL (.sql)</Label>
+                <Input id="postgresFile" type="file" accept=".sql,text/plain" onChange={handleUploadPostgres} />
+                <p className="text-xs text-muted-foreground">
+                  Database target harus sudah diprovision dan kosong. Wizard menolak target yang memiliki tabel.
+                </p>
+                {postgresUpload && (
+                  <p className="text-xs text-primary">
+                    {postgresUpload.filename} ({Math.ceil(postgresUpload.size / 1024)} KB)
+                  </p>
+                )}
+              </div>
+            )}
+            {dataMode === "fresh" && (
+              <p className="rounded-md border p-4 text-sm text-muted-foreground">
+                Akan menyiapkan paket SaaS default dan platform settings tanpa data tenant.
+              </p>
+            )}
 
             {dataDone && migrationSummary && (
               <p className="text-sm text-primary">{migrationSummary}</p>
@@ -443,10 +496,10 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
               <Button
                 type="button"
                 onClick={handleDataSetup}
-                disabled={pending || (dataMode === "sqlite" && !sqlitePreview)}
+                disabled={pending || (dataMode === "sqlite" && !sqlitePreview) || (dataMode === "postgres" && !postgresUpload)}
               >
                 {pending ? <Loader2 className="animate-spin" /> : null}
-                {dataMode === "fresh" ? "Siapkan data awal" : "Migrasi ke PostgreSQL"}
+                {dataMode === "fresh" ? "Siapkan data awal" : dataMode === "sqlite" ? "Migrasi ke PostgreSQL" : "Restore PostgreSQL"}
               </Button>
             </div>
           </CardContent>

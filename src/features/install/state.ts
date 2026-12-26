@@ -5,6 +5,7 @@ import { getDatabaseDriver } from "@/lib/db/driver";
 export const INSTALL_DIR = path.join(process.cwd(), "data", "install");
 export const LOCK_FILE = path.join(INSTALL_DIR, "install.lock.json");
 export const SQLITE_UPLOAD = path.join(INSTALL_DIR, "upload.sqlite.db");
+export const POSTGRES_UPLOAD = path.join(INSTALL_DIR, "upload.postgres.sql");
 
 export type InstallLock = {
   installedAt: string;

@@ -2,6 +2,7 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { createSuperadminUser, seedFreshPlatformData } from "./bootstrap";
 import { generateAuthSecret, readEnvFile, writeInstallEnv } from "./env-writer";
@@ -13,6 +14,7 @@ import {
   ensureInstallDir,
   getSuperadminEmails,
   isAppInstalled,
+  POSTGRES_UPLOAD,
   SQLITE_UPLOAD,
   writeInstallLock,
 } from "./state";
@@ -143,6 +145,115 @@ export async function uploadSqliteBackupAction(
   }
 }
 
+export async function uploadPostgresBackupAction(
+  formData: FormData
+): Promise<InstallActionResult<{ filename: string; size: number }>> {
+  try {
+    await assertInstallerOpen();
+    const file = formData.get("file");
+    if (!(file instanceof File)) return fail("File PostgreSQL wajib diunggah.");
+    if (!file.name.toLowerCase().endsWith(".sql")) {
+      return fail("File harus berformat .sql plain-text PostgreSQL.");
+    }
+    if (file.size < 1024) return fail("File backup terlalu kecil.");
+    if (file.size > 512 * 1024 * 1024) return fail("File maksimal 512 MB.");
+
+    await ensureInstallDir();
+    const buf = Buffer.from(await file.arrayBuffer());
+    const head = buf.subarray(0, 2048).toString("utf8");
+    if (!head.includes("PostgreSQL database dump")) {
+      return fail("File bukan dump PostgreSQL plain-text yang dikenali.");
+    }
+    await writeFile(POSTGRES_UPLOAD, buf, { mode: 0o600 });
+    return { ok: true, data: { filename: file.name, size: file.size } };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function restorePostgresBackupAction(
+  databaseUrl: string
+): Promise<
+  InstallActionResult<{
+    superadminCount: number;
+    superadminEmails: string[];
+  }>
+> {
+  try {
+    await assertInstallerOpen(databaseUrl);
+    const { postgresSchemaEmpty } = await import("./pg-migrate");
+    if (!(await postgresSchemaEmpty(databaseUrl))) {
+      return fail("Database target bukan kosong. Opsi restore PostgreSQL hanya untuk database kosong.");
+    }
+
+    let dump: Buffer;
+    try {
+      dump = await readFile(POSTGRES_UPLOAD);
+    } catch {
+      return fail("Upload file PostgreSQL terlebih dahulu.");
+    }
+    if (!dump.subarray(0, 2048).toString("utf8").includes("PostgreSQL database dump")) {
+      return fail("File backup PostgreSQL tidak valid.");
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(databaseUrl);
+    } catch {
+      return fail("DATABASE_URL PostgreSQL tidak valid.");
+    }
+    if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
+      return fail("DATABASE_URL harus PostgreSQL.");
+    }
+
+    const password = parsed.password ? decodeURIComponent(parsed.password) : "";
+    try {
+      execFileSync(
+        "psql",
+        [
+          "-X",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "--single-transaction",
+          "-h",
+          parsed.hostname,
+          "-p",
+          parsed.port || "5432",
+          "-U",
+          decodeURIComponent(parsed.username),
+          "-d",
+          decodeURIComponent(parsed.pathname.replace(/^\//, "")),
+          "-f",
+          POSTGRES_UPLOAD,
+        ],
+        {
+          encoding: "utf8",
+          stdio: "pipe",
+          env: { ...process.env, PGPASSWORD: password },
+          timeout: 30 * 60 * 1000,
+        }
+      );
+    } catch (err) {
+      const detail = err && typeof err === "object"
+        ? `${(err as { stdout?: Buffer }).stdout?.toString() ?? ""}\n${(err as { stderr?: Buffer }).stderr?.toString() ?? ""}`
+        : String(err);
+      return fail(`Restore PostgreSQL gagal: ${detail.trim().slice(0, 2000)}`);
+    }
+
+    try {
+      runPostgresMigrations(databaseUrl);
+    } catch (err) {
+      return fail(`Restore selesai tetapi migrasi gagal: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    const superadminCount = await countSuperadmins(databaseUrl);
+    const superadminEmails = superadminCount > 0 ? await getSuperadminEmails(databaseUrl) : [];
+    return { ok: true, data: { superadminCount, superadminEmails } };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
 export async function runDataSetupAction(
   databaseUrl: string,
   mode: DataSourceMode
@@ -155,6 +266,9 @@ export async function runDataSetupAction(
 > {
   try {
     await assertInstallerOpen(databaseUrl);
+    if (mode === "postgres") {
+      return fail("Restore PostgreSQL harus dijalankan melalui aksi restore khusus.");
+    }
 
     const hasTables = await postgresHasMigrations(databaseUrl);
     if (!hasTables) {

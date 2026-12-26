@@ -22,7 +22,7 @@ export type SuperadminInput = {
   phone?: string;
 };
 
-export type DataSourceMode = "fresh" | "sqlite";
+export type DataSourceMode = "fresh" | "sqlite" | "postgres";
 
 export type SqliteMigrationSummary = {
   totalRows: number;
