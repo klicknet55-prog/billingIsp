@@ -525,7 +525,7 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
               <CheckCircle2 /> Instalasi selesai
             </CardTitle>
             <CardDescription>
-              Restart PM2 agar environment dan koneksi database baru aktif.
+              Restart service aplikasi agar environment dan koneksi database baru aktif.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -537,7 +537,7 @@ export function InstallerWizard({ initialDatabaseUrl }: { initialDatabaseUrl: st
             )}
             <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
               <li>
-                <code>pm2 restart billingisp</code>
+                Systemd: <code>sudo systemctl restart billisp</code> (atau nama service aktual). PM2: <code>pm2 restart billingisp</code>.
               </li>
               <li>Buka halaman login dan masuk sebagai Super Admin</li>
               <li>Hapus atau blokir route <code>/install</code> jika perlu (lock file sudah dibuat)</li>

@@ -208,7 +208,6 @@ export async function finishInstallAction(
   superadminEmail: string
 ): Promise<InstallActionResult<{ loginUrl: string }>> {
   try {
-    await assertInstallerOpen(databaseUrl);
     const count = await countSuperadmins(databaseUrl);
     if (count === 0) {
       return fail("Buat akun superadmin terlebih dahulu.");
