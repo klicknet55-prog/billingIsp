@@ -5,6 +5,34 @@
 
 set -e  # Exit on error
 
+ASSUME_YES=false
+STOP_PM2=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --yes)
+            ASSUME_YES=true
+            shift
+            ;;
+        --stop-pm2)
+            STOP_PM2=true
+            shift
+            ;;
+        --app-user)
+            SUDO_USER="${2:-}"
+            shift 2
+            ;;
+        --help)
+            echo "Usage: sudo bash scripts/setup-systemd.sh [--yes] [--stop-pm2] [--app-user USER]"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            exit 2
+            ;;
+    esac
+done
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -34,8 +62,13 @@ echo -e "${BLUE}Project root: ${PROJECT_ROOT}${NC}"
 # Detect current user (yang menjalankan sudo)
 ACTUAL_USER="${SUDO_USER:-$USER}"
 if [ "$ACTUAL_USER" = "root" ]; then
-    echo -e "${YELLOW}Warning: Running as root. Masukkan username yang menjalankan aplikasi:${NC}"
-    read -p "Username: " ACTUAL_USER
+    if [ "$ASSUME_YES" != true ]; then
+        echo -e "${YELLOW}Running as root. Enter app user (root is supported):${NC}"
+        read -p "Username [root]: " ACTUAL_USER
+        ACTUAL_USER="${ACTUAL_USER:-root}"
+    else
+        echo -e "${YELLOW}Mode --yes: menggunakan root sebagai user aplikasi.${NC}"
+    fi
 fi
 
 echo -e "${BLUE}User aplikasi: ${ACTUAL_USER}${NC}"
@@ -95,11 +128,13 @@ echo "User          : ${ACTUAL_USER}"
 echo ""
 
 # Confirm
-read -p "Lanjutkan setup? (y/n): " -n 1 -r
-echo
-if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-    echo -e "${YELLOW}Setup dibatalkan${NC}"
-    exit 0
+if [ "$ASSUME_YES" != true ]; then
+    read -p "Lanjutkan setup? (y/n): " -n 1 -r
+    echo
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        echo -e "${YELLOW}Setup dibatalkan${NC}"
+        exit 0
+    fi
 fi
 
 # Step 1: Check PM2
@@ -118,9 +153,17 @@ if command -v pm2 &> /dev/null; then
         echo -e "${YELLOW}⚠ PM2 sedang menjalankan aplikasi${NC}"
         sudo -u "$ACTUAL_USER" pm2 list
         echo ""
-        read -p "Stop dan hapus PM2 apps? (y/n): " -n 1 -r
-        echo
-        if [[ $REPLY =~ ^[Yy]$ ]]; then
+        STOP_PM2_APPS=false
+        if [ "$STOP_PM2" = true ]; then
+            STOP_PM2_APPS=true
+        else
+            read -p "Stop dan hapus PM2 apps? (y/n): " -n 1 -r
+            echo
+            if [[ $REPLY =~ ^[Yy]$ ]]; then
+                STOP_PM2_APPS=true
+            fi
+        fi
+        if [ "$STOP_PM2_APPS" = true ]; then
             echo -e "${YELLOW}Stopping PM2 apps...${NC}"
             sudo -u "$ACTUAL_USER" pm2 stop all || true
             sudo -u "$ACTUAL_USER" pm2 delete all || true
@@ -462,44 +505,38 @@ echo -e "${BLUE}=== Step 5: Setup Sudoers (NOPASSWD) ===${NC}"
 SUDOERS_FILE="/etc/sudoers.d/${SERVICE_NAME}"
 echo -e "${YELLOW}Creating ${SUDOERS_FILE}${NC}"
 
-cat > "$SUDOERS_FILE" <<EOF
-# NetManage ISP - Allow ${ACTUAL_USER} to manage services without password
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl start ${SERVICE_NAME}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl stop ${SERVICE_NAME}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl restart ${SERVICE_NAME}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl status ${SERVICE_NAME}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl enable ${SERVICE_NAME}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl disable ${SERVICE_NAME}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl start ${SERVICE_WORKER}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl stop ${SERVICE_WORKER}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl restart ${SERVICE_WORKER}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl status ${SERVICE_WORKER}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl enable ${SERVICE_WORKER}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl disable ${SERVICE_WORKER}
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl start ${SERVICE_CRON}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl stop ${SERVICE_CRON}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl restart ${SERVICE_CRON}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl status ${SERVICE_CRON}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl enable ${SERVICE_CRON}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl disable ${SERVICE_CRON}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl start ${SERVICE_BACKUP}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl stop ${SERVICE_BACKUP}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl restart ${SERVICE_BACKUP}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl status ${SERVICE_BACKUP}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl enable ${SERVICE_BACKUP}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl disable ${SERVICE_BACKUP}.timer
-${ACTUAL_USER} ALL=(ALL) NOPASSWD: /bin/systemctl daemon-reload
+if [ "$ACTUAL_USER" = "root" ]; then
+    rm -f "$SUDOERS_FILE"
+    echo -e "${GREEN}✓ Root tidak memerlukan sudoers untuk restart service${NC}"
+else
+    cat > "$SUDOERS_FILE" <<EOF
+# NetManage ISP - least-privilege systemd controls for ${ACTUAL_USER}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl daemon-reload
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_WORKER}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME} ${SERVICE_WORKER}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl status ${SERVICE_NAME}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl status ${SERVICE_WORKER}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl start ${SERVICE_NAME}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop ${SERVICE_NAME}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl start ${SERVICE_WORKER}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop ${SERVICE_WORKER}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl start ${SERVICE_CRON}.timer
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop ${SERVICE_CRON}.timer
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl start ${SERVICE_BACKUP}.timer
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl stop ${SERVICE_BACKUP}.timer
 EOF
 
-chmod 0440 "$SUDOERS_FILE"
-visudo -c -f "$SUDOERS_FILE"
+    chmod 0440 "$SUDOERS_FILE"
+    visudo -c -f "$SUDOERS_FILE"
 
-if [ $? -eq 0 ]; then
-    echo -e "${GREEN}✓ Sudoers configured successfully${NC}"
-else
-    echo -e "${RED}✗ Sudoers syntax error, removing file${NC}"
-    rm -f "$SUDOERS_FILE"
-    exit 1
+    if [ $? -eq 0 ]; then
+        echo -e "${GREEN}✓ Sudoers configured successfully${NC}"
+    else
+        echo -e "${RED}✗ Sudoers syntax error, removing file${NC}"
+        rm -f "$SUDOERS_FILE"
+        exit 1
+    fi
 fi
 
 # Step 6: Update .env for systemd mode
@@ -596,7 +633,9 @@ fi
 # Test sudoers
 echo ""
 echo -e "${YELLOW}Testing sudoers (restart as ${ACTUAL_USER})...${NC}"
-if sudo -u "$ACTUAL_USER" sudo systemctl status "${SERVICE_NAME}" > /dev/null 2>&1; then
+if [ "$ACTUAL_USER" = "root" ]; then
+    echo -e "${GREEN}✓ Root tidak memerlukan sudoers${NC}"
+elif sudo -n -u "$ACTUAL_USER" sudo -n /usr/bin/systemctl status "${SERVICE_NAME}" > /dev/null 2>&1; then
     echo -e "${GREEN}✓ Sudoers OK (no password required)${NC}"
 else
     echo -e "${RED}✗ Sudoers gagal, user tidak bisa systemctl tanpa password${NC}"

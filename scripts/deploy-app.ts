@@ -169,17 +169,26 @@ function schedulePm2DeployRestart(bashCommand: string) {
 
 function scheduleSystemdRestart(webApp: string, workerApp: string | null) {
   if (process.platform === "win32") return;
-  
-  // Build systemctl restart command
-  let command = `sudo systemctl restart ${webApp}`;
-  if (workerApp) {
-    command += ` ${workerApp}`;
+
+  if (!/^[a-zA-Z0-9_.@-]+$/.test(webApp) || (workerApp && !/^[a-zA-Z0-9_.@-]+$/.test(workerApp))) {
+    console.error("Nama systemd service tidak valid untuk restart.");
+    return;
   }
-  
-  const child = spawn("bash", ["-lc", command], {
+
+  const services = workerApp ? [webApp, workerApp] : [webApp];
+  const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
+  const executable = isRoot ? "/usr/bin/systemctl" : "/usr/bin/sudo";
+  const args = isRoot
+    ? ["restart", ...services]
+    : ["-n", "--", "/usr/bin/systemctl", "restart", ...services];
+
+  const child = spawn(executable, args, {
     cwd: ROOT,
     detached: true,
     stdio: "ignore",
+  });
+  child.on("error", (error) => {
+    console.error(`Gagal menjadwalkan restart systemd: ${error.message}`);
   });
   child.unref();
 }
