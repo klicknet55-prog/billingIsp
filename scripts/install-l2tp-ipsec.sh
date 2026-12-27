@@ -88,7 +88,6 @@ if [[ "${MODERN_SWANCTL}" == true ]]; then
 connections {
   netmanage-l2tp {
     version = 1
-    keyexchange = ikev1
     proposals = aes256-sha2_256-modp2048,aes128-sha2_256-modp2048,aes256-sha1-modp2048
     local_addrs = %defaultroute
     remote_addrs = %any
