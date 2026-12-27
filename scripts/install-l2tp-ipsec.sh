@@ -251,7 +251,7 @@ EOF
 chmod 600 "${CREDENTIALS_FILE}"
 
 echo "Status:"
-if pgrep -x charon >/dev/null; then
+if pgrep -x charon >/dev/null || pgrep -x charon-systemd >/dev/null; then
   echo "[ OK ] StrongSwan charon aktif"
 else
   echo "[FAIL] StrongSwan charon tidak aktif"
