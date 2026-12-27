@@ -176,12 +176,18 @@ fi
 
 if systemctl list-unit-files strongswan-starter.service >/dev/null 2>&1; then
   systemctl enable strongswan-starter
+  ipsec stop >/dev/null 2>&1 || true
+  rm -f /run/charon.pid /run/starter.charon.pid
   systemctl restart strongswan-starter
 elif systemctl list-unit-files strongswan.service >/dev/null 2>&1; then
   systemctl enable strongswan
+  ipsec stop >/dev/null 2>&1 || true
+  rm -f /run/charon.pid /run/starter.charon.pid
   systemctl restart strongswan
 else
   systemctl enable ipsec
+  ipsec stop >/dev/null 2>&1 || true
+  rm -f /run/charon.pid /run/starter.charon.pid
   systemctl restart ipsec
 fi
 systemctl enable --now xl2tpd
