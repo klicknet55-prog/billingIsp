@@ -174,12 +174,18 @@ if command -v ufw >/dev/null 2>&1; then
   ufw allow 1701/udp comment 'L2TP' >/dev/null
 fi
 
-systemctl enable --now strongswan-starter 2>/dev/null ||
-  systemctl enable --now strongswan 2>/dev/null ||
-  systemctl enable --now ipsec
+if systemctl list-unit-files strongswan-starter.service >/dev/null 2>&1; then
+  systemctl enable strongswan-starter
+  systemctl restart strongswan-starter
+elif systemctl list-unit-files strongswan.service >/dev/null 2>&1; then
+  systemctl enable strongswan
+  systemctl restart strongswan
+else
+  systemctl enable ipsec
+  systemctl restart ipsec
+fi
 systemctl enable --now xl2tpd
 
-ipsec restart
 systemctl restart xl2tpd
 
 mkdir -p "$(dirname "${CREDENTIALS_FILE}")"
@@ -196,7 +202,11 @@ EOF
 chmod 600 "${CREDENTIALS_FILE}"
 
 echo "Status:"
-systemctl is-active strongswan-starter strongswan ipsec 2>/dev/null || true
+if pgrep -x charon >/dev/null; then
+  echo "[ OK ] StrongSwan charon aktif"
+else
+  echo "[FAIL] StrongSwan charon tidak aktif"
+fi
 systemctl is-active xl2tpd
 ipsec statusall 2>/dev/null | sed -n '1,35p' || true
 echo
