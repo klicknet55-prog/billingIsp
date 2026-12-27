@@ -77,7 +77,53 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y strongswan xl2tpd ppp openssl iptables
 
-cat > /etc/ipsec.conf <<EOF
+if command -v swanctl >/dev/null 2>&1 && systemctl list-unit-files strongswan.service >/dev/null 2>&1; then
+  MODERN_SWANCTL=true
+else
+  MODERN_SWANCTL=false
+fi
+
+if [[ "${MODERN_SWANCTL}" == true ]]; then
+  cat > /etc/swanctl/conf.d/netmanage-l2tp.conf <<EOF
+connections {
+  netmanage-l2tp {
+    version = 1
+    keyexchange = ikev1
+    proposals = aes256-sha2_256-modp2048,aes128-sha2_256-modp2048,aes256-sha1-modp2048
+    local_addrs = %defaultroute
+    remote_addrs = %any
+
+    local {
+      auth = psk
+    }
+    remote {
+      auth = psk
+    }
+
+    children {
+      netmanage-l2tp {
+        mode = transport
+        local_ts = dynamic[udp/1701]
+        remote_ts = dynamic[udp]
+        esp_proposals = aes256-sha2_256,aes128-sha2_256,aes256-sha1
+        dpd_action = clear
+        rekey_time = 0
+      }
+    }
+
+    dpd_delay = 30s
+  }
+}
+
+secrets {
+  ike-netmanage-l2tp {
+    secret = "${PSK}"
+  }
+}
+EOF
+  chmod 600 /etc/swanctl/conf.d/netmanage-l2tp.conf
+else
+  cat > /etc/ipsec.conf <<EOF
 config setup
   uniqueids=no
 
@@ -98,10 +144,10 @@ conn L2TP-PSK-NAT
   ike=aes256-sha2_256-modp2048,aes128-sha2_256-modp2048,aes256-sha1-modp2048!
   esp=aes256-sha2_256,aes128-sha2_256,aes256-sha1!
 EOF
-
-chmod 600 /etc/ipsec.secrets
-printf ': PSK "%s"\n' "${PSK}" > /etc/ipsec.secrets
-chmod 600 /etc/ipsec.secrets
+  install -m 600 /dev/null /etc/ipsec.secrets
+  printf ': PSK "%s"\n' "${PSK}" > /etc/ipsec.secrets
+  chmod 600 /etc/ipsec.secrets
+fi
 
 cat > /etc/xl2tpd/xl2tpd.conf <<EOF
 [global]
@@ -174,16 +220,14 @@ if command -v ufw >/dev/null 2>&1; then
   ufw allow 1701/udp comment 'L2TP' >/dev/null
 fi
 
-if systemctl list-unit-files strongswan-starter.service >/dev/null 2>&1; then
+if [[ "${MODERN_SWANCTL}" == true ]] && systemctl list-unit-files strongswan.service >/dev/null 2>&1; then
+  systemctl enable strongswan
+  systemctl restart strongswan
+elif systemctl list-unit-files strongswan-starter.service >/dev/null 2>&1; then
   systemctl enable strongswan-starter
   ipsec stop >/dev/null 2>&1 || true
   rm -f /run/charon.pid /run/starter.charon.pid
   systemctl restart strongswan-starter
-elif systemctl list-unit-files strongswan.service >/dev/null 2>&1; then
-  systemctl enable strongswan
-  ipsec stop >/dev/null 2>&1 || true
-  rm -f /run/charon.pid /run/starter.charon.pid
-  systemctl restart strongswan
 else
   systemctl enable ipsec
   ipsec stop >/dev/null 2>&1 || true
@@ -214,6 +258,11 @@ else
   echo "[FAIL] StrongSwan charon tidak aktif"
 fi
 systemctl is-active xl2tpd
-ipsec statusall 2>/dev/null | sed -n '1,35p' || true
+if [[ "${MODERN_SWANCTL}" == true ]]; then
+  swanctl --list-conns 2>/dev/null | sed -n '1,35p' || true
+  swanctl --list-sas 2>/dev/null | sed -n '1,35p' || true
+else
+  ipsec statusall 2>/dev/null | sed -n '1,35p' || true
+fi
 echo
 echo "Credential disimpan root-only: ${CREDENTIALS_FILE}"
