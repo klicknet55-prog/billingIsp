@@ -487,7 +487,7 @@ Pastikan domain mengarah ke VPS, port 80/443 terbuka, dan upstream aplikasi menj
 
 ## 14. Checklist production
 
-- [ ] DNS domain mengarah ke VPS.
+- [ x] DNS domain mengarah ke VPS.
 - [ ] PostgreSQL memakai owner/schema yang benar.
 - [ ] Password PostgreSQL dan secret `.env` kuat serta unik.
 - [ ] `.env` bukan bagian Git dan permission `600`.
