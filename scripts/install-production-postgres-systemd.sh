@@ -136,6 +136,7 @@ check_app_stack() {
   if need_command redis-cli; then log_ok "Redis client tersedia"; else log_warn "Redis belum tersedia"; fi
   if need_command nginx; then log_ok "Nginx tersedia"; else log_warn "Nginx belum tersedia"; fi
   if need_command systemctl; then log_ok "systemd tersedia"; else log_fail "systemd tidak tersedia"; exit 1; fi
+  if need_command systemd-run; then log_ok "systemd-run tersedia"; else log_fail "systemd-run tidak tersedia"; exit 1; fi
 }
 
 configure_inputs() {
@@ -417,6 +418,27 @@ checklist_item() {
   fi
 }
 
+check_deploy_restart_permission() {
+  local restart_command="/usr/bin/systemd-run --unit=billisp-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart billisp billisp-worker"
+
+  if [[ "${APP_USER}" == "root" ]]; then
+    echo -e "${GREEN}[PASS]${NC} Izin updater untuk restart systemd tersedia"
+    PASS_COUNT=$((PASS_COUNT + 1))
+    return
+  fi
+
+  local sudo_rules
+  if sudo_rules="$(sudo -l -U "${APP_USER}" 2>/dev/null)" &&
+    grep -Fq "${restart_command}" <<<"${sudo_rules}"; then
+    echo -e "${GREEN}[PASS]${NC} Izin updater untuk restart systemd tersedia"
+    PASS_COUNT=$((PASS_COUNT + 1))
+    return
+  fi
+
+  echo -e "${RED}[FAIL]${NC} Izin NOPASSWD systemd-run updater tidak tersedia untuk ${APP_USER}"
+  FAIL_COUNT=$((FAIL_COUNT + 1))
+}
+
 final_checklist() {
   echo
   echo -e "${GREEN}=========================================="
@@ -436,6 +458,8 @@ final_checklist() {
   checklist_item "Build Next.js tersedia (.next)" '[[ -d "${PROJECT_ROOT}/.next" ]]'
   checklist_item "Service billisp aktif" 'systemctl is-active --quiet billisp'
   checklist_item "Service worker aktif" 'systemctl is-active --quiet billisp-worker'
+  checklist_item "NoNewPrivileges nonaktif pada service web" '[[ "$(systemctl show billisp -p NoNewPrivileges --value)" == "no" ]]'
+  check_deploy_restart_permission
   checklist_item "Cron timer aktif" 'systemctl is-active --quiet billisp-cron.timer'
   checklist_item "Backup timer aktif" 'systemctl is-active --quiet billisp-backup.timer'
   checklist_item "Aplikasi lokal merespons" 'curl -fsS -m 10 "http://127.0.0.1:${APP_PORT}" >/dev/null'
