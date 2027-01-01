@@ -149,7 +149,10 @@ export function PelangganImportDialog() {
   }, [step, batchId, router]);
 
   const running = step === "running";
-  const showResults = step === "done" && rowResults.length > 0;
+  const processedCount = Math.min(runSuccess + runFailed, runTotal);
+  const progressPercent =
+    runTotal > 0 ? Math.round((processedCount / runTotal) * 100) : 0;
+  const showResults = rowResults.length > 0;
 
   return (
     <Dialog
@@ -255,18 +258,21 @@ export function PelangganImportDialog() {
                 <div
                   className={cn(
                     "h-full bg-primary transition-all duration-500",
-                    runStatus === "running" ? "w-2/3 animate-pulse" : "w-1/3"
+                    running && "animate-pulse"
                   )}
+                  style={{ width: `${progressPercent}%` }}
                 />
               </div>
               <p className="text-xs text-muted-foreground">
-                Status: {runStatus} · {runSuccess} sukses · {runFailed} gagal · {runTotal} total
+                Status: {runStatus} · {processedCount}/{runTotal} diproses · {runSuccess} sukses ·{" "}
+                {runFailed} gagal
               </p>
             </div>
           )}
 
           {showResults && (
             <div className="space-y-2">
+              {running && <p className="text-sm font-medium">Hasil sementara</p>}
               <div className="flex flex-wrap gap-2">
                 <Badge variant="success">{runSuccess} sukses</Badge>
                 {runFailed > 0 && <Badge variant="destructive">{runFailed} gagal</Badge>}

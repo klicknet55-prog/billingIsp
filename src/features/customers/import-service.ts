@@ -273,6 +273,16 @@ export async function runPelangganCsvImport(input: {
   let failed = 0;
   let stoppedEarly = false;
 
+  const persistProgress = async () => {
+    const batchId = input.batchId;
+    if (!batchId) return;
+
+    await db
+      .update(pelangganImportBatches)
+      .set({ success, failed, rowResults: results })
+      .where(eq(pelangganImportBatches.id, batchId));
+  };
+
   for (const row of parsed) {
     const { errors } = validateRow(row, lookups, seenWa);
     if (errors.length > 0) {
@@ -284,6 +294,7 @@ export async function runPelangganCsvImport(input: {
         ok: false,
         error: errors.join(" "),
       });
+      await persistProgress();
       if (input.mode === "stop") {
         stoppedEarly = true;
         break;
@@ -304,6 +315,7 @@ export async function runPelangganCsvImport(input: {
         pelangganId: created.id,
         warning: created.mikrotikWarning,
       });
+      await persistProgress();
     } catch (err) {
       failed++;
       results.push({
@@ -313,6 +325,7 @@ export async function runPelangganCsvImport(input: {
         ok: false,
         error: err instanceof Error ? err.message : String(err),
       });
+      await persistProgress();
       if (input.mode === "stop") {
         stoppedEarly = true;
         break;
