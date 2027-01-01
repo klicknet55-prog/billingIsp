@@ -245,8 +245,8 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=${SERVICE_NAME}
 
-# Security hardening
-NoNewPrivileges=true
+# The web updater needs sudo for one narrowly permitted systemd-run command.
+NoNewPrivileges=false
 PrivateTmp=true
 
 [Install]
@@ -512,6 +512,8 @@ else
     cat > "$SUDOERS_FILE" <<EOF
 # NetManage ISP - least-privilege systemd controls for ${ACTUAL_USER}
 ${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl daemon-reload
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemd-run --unit=${SERVICE_NAME}-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart ${SERVICE_NAME}
+${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemd-run --unit=${SERVICE_NAME}-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart ${SERVICE_NAME} ${SERVICE_WORKER}
 ${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME}
 ${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_WORKER}
 ${ACTUAL_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart ${SERVICE_NAME} ${SERVICE_WORKER}

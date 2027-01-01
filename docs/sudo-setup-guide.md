@@ -22,7 +22,10 @@ tunnelhost-netmanage ALL=(ALL) NOPASSWD: ALL
 
 # Atau jika ingin lebih restrictive (hanya systemctl untuk billisp - NO WILDCARDS):
 tunnelhost-netmanage ALL=(ALL) NOPASSWD: /bin/systemctl start billisp, /bin/systemctl stop billisp, /bin/systemctl restart billisp, /bin/systemctl status billisp, /bin/systemctl enable billisp, /bin/systemctl disable billisp, /bin/systemctl start billisp-worker, /bin/systemctl stop billisp-worker, /bin/systemctl restart billisp-worker, /bin/systemctl status billisp-worker, /bin/systemctl enable billisp-worker, /bin/systemctl disable billisp-worker, /bin/systemctl start billisp-cron.timer, /bin/systemctl stop billisp-cron.timer, /bin/systemctl status billisp-cron.timer, /bin/systemctl enable billisp-cron.timer, /bin/systemctl start billisp-backup.timer, /bin/systemctl stop billisp-backup.timer, /bin/systemctl status billisp-backup.timer, /bin/systemctl enable billisp-backup.timer, /bin/systemctl daemon-reload
+tunnelhost-netmanage ALL=(root) NOPASSWD: /usr/bin/systemd-run --unit=billisp-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart billisp, /usr/bin/systemd-run --unit=billisp-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart billisp billisp-worker
 ```
+
+Unit web harus memakai `NoNewPrivileges=false` agar `sudo` dapat menjalankan perintah terbatas tersebut. Worker tetap dapat memakai `NoNewPrivileges=true`.
 
 **Setelah setup sudo**, jalankan lagi:
 ```bash

@@ -20,6 +20,8 @@ import {
   resolveDeployPm2WebApp,
   resolveDeployPm2WorkerApp,
 } from "../src/features/platform-deploy/pm2-targets";
+import { runCommand } from "../src/features/platform-deploy/run-command";
+import { buildSystemdRestartArgs } from "../src/features/platform-deploy/systemd-targets";
 import { isPostgresDriver } from "../src/lib/db/driver";
 import { runPgDump } from "../src/lib/db/pg-backup";
 
@@ -157,40 +159,25 @@ async function writeUpdateCheckAvailable(available: boolean, branch: string, loc
   );
 }
 
-function schedulePm2DeployRestart(bashCommand: string) {
-  if (process.platform === "win32") return;
-  const child = spawn("bash", ["-lc", bashCommand], {
-    cwd: ROOT,
-    detached: true,
-    stdio: "ignore",
-  });
-  child.unref();
+async function restartSystemdServices(webApp: string, workerApp: string | null): Promise<string> {
+  const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
+  const executable = isRoot ? "/usr/bin/systemd-run" : "/usr/bin/sudo";
+  const restartArgs = buildSystemdRestartArgs(webApp, workerApp);
+  const args = isRoot
+    ? restartArgs
+    : ["-n", "--", "/usr/bin/systemd-run", ...restartArgs];
+
+  const services = workerApp ? `${webApp} + ${workerApp}` : webApp;
+  return runCommand(executable, args, ROOT, `Restart systemd ${services}`);
 }
 
-function scheduleSystemdRestart(webApp: string, workerApp: string | null) {
-  if (process.platform === "win32") return;
-
-  if (!/^[a-zA-Z0-9_.@-]+$/.test(webApp) || (workerApp && !/^[a-zA-Z0-9_.@-]+$/.test(workerApp))) {
-    console.error("Nama systemd service tidak valid untuk restart.");
-    return;
-  }
-
-  const services = workerApp ? [webApp, workerApp] : [webApp];
-  const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
-  const executable = isRoot ? "/usr/bin/systemctl" : "/usr/bin/sudo";
-  const args = isRoot
-    ? ["restart", ...services]
-    : ["-n", "--", "/usr/bin/systemctl", "restart", ...services];
-
-  const child = spawn(executable, args, {
-    cwd: ROOT,
-    detached: true,
-    stdio: "ignore",
-  });
-  child.on("error", (error) => {
-    console.error(`Gagal menjadwalkan restart systemd: ${error.message}`);
-  });
-  child.unref();
+async function restartPm2Services(): Promise<string> {
+  return runCommand(
+    "bash",
+    ["-lc", buildPm2DeployRestartCommand()],
+    ROOT,
+    "Restart PM2"
+  );
 }
 
 function isSystemdMode(): boolean {
@@ -316,45 +303,48 @@ async function main() {
     const webApp = resolveDeployPm2WebApp();
     const workerApp = resolveDeployPm2WorkerApp();
 
-    // Tulis status sukses sebelum restart — proses deploy bisa ter-kill saat app di-recycle.
-    state.status = "success";
-    state.finishedAt = new Date().toISOString();
-    state.error = null;
-
     if (process.platform === "win32") {
       await log(`Windows: lewati ${useSystemd ? 'systemd' : 'pm2'} restart (restart dev server manual jika perlu)`);
       await setStep(state, restartStepName, "ok", "skipped-windows");
       if (workerApp) {
         await setStep(state, workerRestartStepName, "ok", "skipped-windows");
       }
+      state.status = "success";
+      state.finishedAt = new Date().toISOString();
+      state.error = null;
     } else {
-      if (useSystemd) {
-        // Systemd mode
-        await setStep(state, restartStepName, "ok", `${webApp} (scheduled)`);
-        if (workerApp) {
-          await setStep(state, workerRestartStepName, "running");
-          await setStep(state, workerRestartStepName, "ok", `${workerApp} restart (scheduled)`);
-        }
-        await log(
-          workerApp
-            ? `Menjadwalkan systemd restart ${webApp} + worker ${workerApp}…`
-            : `Menjadwalkan systemd restart ${webApp}…`
-        );
-        scheduleSystemdRestart(webApp, workerApp);
-      } else {
-        // PM2 mode
-        await setStep(state, restartStepName, "ok", `${webApp} (scheduled)`);
-        if (workerApp) {
-          await setStep(state, workerRestartStepName, "running");
-          await setStep(state, workerRestartStepName, "ok", `${workerApp} restart/start (scheduled)`);
-        }
-        await log(
-          workerApp
-            ? `Menjadwalkan pm2 restart ${webApp} + worker ${workerApp}…`
-            : `Menjadwalkan pm2 restart ${webApp}…`
-        );
-        schedulePm2DeployRestart(buildPm2DeployRestartCommand());
+      await setStep(state, restartStepName, "running", `${webApp} restart diminta`);
+      if (workerApp) {
+        await setStep(state, workerRestartStepName, "running", `${workerApp} restart diminta`);
       }
+
+      let output: string;
+      if (useSystemd) {
+        await log(
+          workerApp
+            ? `Menjalankan systemd restart ${webApp} + worker ${workerApp}…`
+            : `Menjalankan systemd restart ${webApp}…`
+        );
+        output = await restartSystemdServices(webApp, workerApp);
+      } else {
+        await log(
+          workerApp
+            ? `Menjalankan PM2 restart ${webApp} + worker ${workerApp}…`
+            : `Menjalankan PM2 restart ${webApp}…`
+        );
+        output = await restartPm2Services();
+      }
+
+      if (output) {
+        await log(`Output restart:\n${output.slice(-2_000)}`);
+      }
+      await setStep(state, restartStepName, "ok", `${webApp} restart terkonfirmasi`);
+      if (workerApp) {
+        await setStep(state, workerRestartStepName, "ok", `${workerApp} restart terkonfirmasi`);
+      }
+      state.status = "success";
+      state.finishedAt = new Date().toISOString();
+      state.error = null;
     }
 
     await writeState(state);
@@ -368,8 +358,7 @@ async function main() {
     state.status = "failed";
     state.finishedAt = new Date().toISOString();
     state.error = message;
-    const runningStep = state.steps.find((s) => s.status === "running");
-    if (runningStep) {
+    for (const runningStep of state.steps.filter((s) => s.status === "running")) {
       runningStep.status = "failed";
       runningStep.detail = message.slice(0, 500);
     }

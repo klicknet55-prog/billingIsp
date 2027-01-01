@@ -50,6 +50,8 @@ const STEP_LABELS: Record<string, string> = {
   npm_build: "Build production",
   pm2_restart: "Restart PM2 (aplikasi web)",
   pm2_worker_restart: "Restart worker Redis (queue)",
+  systemd_restart: "Restart systemd (aplikasi web)",
+  systemd_worker_restart: "Restart systemd worker Redis (queue)",
 };
 
 export function deployStepLabel(name: string): string {

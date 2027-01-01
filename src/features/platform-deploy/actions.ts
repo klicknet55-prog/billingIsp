@@ -46,7 +46,12 @@ export async function startDeployAction(
     };
   }
 
-  await startDeployProcess(user.email);
+  try {
+    await startDeployProcess(user.email);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { error: `Gagal memulai proses deploy: ${message}` };
+  }
   revalidatePath("/superadmin");
   revalidatePath("/superadmin/deploy");
   return { ok: true };

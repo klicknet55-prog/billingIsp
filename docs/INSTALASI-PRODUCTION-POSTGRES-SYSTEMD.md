@@ -225,6 +225,43 @@ DEPLOY_PM2_APP=billisp
 DEPLOY_PM2_WORKER_APP=billisp-worker
 ```
 
+Updater berjalan sebagai user service (`netmanage`) dan memakai `sudo -n` untuk meminta systemd menjalankan restart di transient unit terpisah. Ini mencegah proses updater ikut mati saat service aplikasi dihentikan. Unit web harus menggunakan `NoNewPrivileges=false` agar `sudo` dapat bekerja; akses root tetap dibatasi ke dua perintah restart berikut. Worker tetap dapat memakai `NoNewPrivileges=true`.
+
+```bash
+sudo visudo -f /etc/sudoers.d/billisp-deploy
+```
+
+Tambahkan:
+
+```sudoers
+netmanage ALL=(root) NOPASSWD: /usr/bin/systemd-run --unit=billisp-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart billisp
+netmanage ALL=(root) NOPASSWD: /usr/bin/systemd-run --unit=billisp-deploy-restart.service --collect --wait --pipe /usr/bin/systemctl restart billisp billisp-worker
+```
+
+Validasi aturan:
+
+```bash
+sudo visudo -cf /etc/sudoers.d/billisp-deploy
+sudo -l -U netmanage
+```
+
+Untuk unit web yang sudah terpasang, buat drop-in jika `NoNewPrivileges` masih `true`:
+
+```bash
+sudo systemctl edit billisp
+```
+
+Isi drop-in:
+
+```ini
+[Service]
+NoNewPrivileges=false
+```
+
+Lalu jalankan `sudo systemctl daemon-reload` dan restart unit. Pastikan `sudo systemctl show billisp -p NoNewPrivileges` menghasilkan `NoNewPrivileges=no`.
+
+Updater menunggu hasil perintah restart. Jika restart mematikan proses deploy sebelum status akhir tersimpan, dashboard memverifikasi bahwa proses aplikasi baru sudah berjalan sebelum menyatakan deploy sukses.
+
 Karakter khusus pada password PostgreSQL dalam URL harus di-URL-encode, misalnya `@` menjadi `%40`, `:` menjadi `%3A`, `/` menjadi `%2F`, dan `#` menjadi `%23`.
 
 Hasilkan secret acak:

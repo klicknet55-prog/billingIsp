@@ -1,8 +1,9 @@
 import "server-only";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compareWithRemote, runGit } from "@/features/platform-deploy/git-update";
+import { appStartedAfterRestartRequest } from "@/features/platform-deploy/restart-verification";
 import {
   isDeployWorkerEnabled,
   resolveDeployPm2WorkerApp,
@@ -46,43 +47,62 @@ async function writeDeployState(state: DeployStateBody): Promise<void> {
   await writeFile(STATUS_FILE, JSON.stringify(state, null, 2), "utf8");
 }
 
-/**
- * Deploy sering stuck di "Restart PM2 / running" karena proses deploy ter-kill
- * saat PM2 me-recycle app padahal git pull + build sudah sukses.
- */
+async function appendDeployLog(message: string): Promise<void> {
+  const timestamp = new Date().toISOString();
+  await mkdir(DEPLOY_DIR, { recursive: true });
+  await appendFile(LOG_FILE, `[${timestamp}] ${message}\n`, "utf8");
+}
+
 async function recoverStuckDeploy(state: DeployStateBody): Promise<DeployStateBody> {
   if (state.status !== "running") return state;
 
   const lockPid = await readLockPid();
   const lockAlive = lockPid !== null && isProcessAlive(lockPid);
   const ageMs = state.startedAt ? Date.now() - new Date(state.startedAt).getTime() : Infinity;
-
   const buildOk = state.steps.find((s) => s.name === "npm_build")?.status === "ok";
-  const pm2Steps = state.steps.filter(
-    (s) => s.name === "pm2_restart" || s.name === "pm2_worker_restart"
+  const restartStep = state.steps.find(
+    (s) => s.name === "systemd_restart" || s.name === "pm2_restart"
   );
-  const pm2Incomplete = pm2Steps.some(
-    (s) => s.status === "running" || s.status === "pending"
-  );
-
-  const likelySuccessAfterPm2 = buildOk && pm2Incomplete;
+  const appStartedAt = Date.now() - process.uptime() * 1_000;
+  const restartVerified =
+    buildOk &&
+    restartStep?.status === "running" &&
+    appStartedAfterRestartRequest(restartStep.at, appStartedAt);
 
   if (lockAlive && ageMs < STALE_DEPLOY_MS) return state;
 
-  if (!lockAlive && likelySuccessAfterPm2) {
+  if (!lockAlive && restartVerified) {
     await removeDeployLock();
-    for (const step of pm2Steps) {
-      step.status = "ok";
-      step.at = new Date().toISOString();
-      step.detail = "recovered-after-pm2-restart";
+    for (const step of state.steps) {
+      if (
+        step.name === "systemd_restart" ||
+        step.name === "systemd_worker_restart" ||
+        step.name === "pm2_restart" ||
+        step.name === "pm2_worker_restart"
+      ) {
+        step.status = "ok";
+        step.at = new Date().toISOString();
+        step.detail = "verified-after-app-restart";
+      }
     }
     const recovered: DeployStateBody = {
       ...state,
       status: "success",
-      finishedAt: state.finishedAt ?? new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
       error: null,
     };
     await writeDeployState(recovered);
+    await appendDeployLog("Deploy sukses (restart aplikasi terverifikasi).");
+    if (recovered.branch && recovered.commitAfter) {
+      await writeUpdateCheckCache({
+        checkedAt: new Date().toISOString(),
+        branch: recovered.branch,
+        localCommit: recovered.commitAfter,
+        remoteCommit: recovered.commitAfter,
+        remoteMessage: null,
+        available: false,
+      });
+    }
     return recovered;
   }
 
@@ -93,15 +113,19 @@ async function recoverStuckDeploy(state: DeployStateBody): Promise<DeployStateBo
       runningStep.status = "failed";
       runningStep.detail = "Proses deploy terputus.";
     }
+    const restartWasNotVerified =
+      buildOk && restartStep?.status === "running" && !restartVerified;
+    const error = restartWasNotVerified
+      ? "Build selesai, tetapi restart aplikasi tidak terverifikasi. Periksa izin systemd dan log perintah restart."
+      : "Deploy terputus sebelum selesai. Periksa log deploy dan status service.";
     const recovered: DeployStateBody = {
       ...state,
       status: "failed",
-      finishedAt: state.finishedAt ?? new Date().toISOString(),
-      error:
-        state.error ??
-        "Deploy terputus. Jika aplikasi sudah ter-update, hapus log deploy dari dashboard.",
+      finishedAt: new Date().toISOString(),
+      error: state.error ?? error,
     };
     await writeDeployState(recovered);
+    await appendDeployLog(`Deploy gagal: ${recovered.error}`);
     return recovered;
   }
 
@@ -237,16 +261,22 @@ export async function isDeployRunning(): Promise<boolean> {
 
 export async function startDeployProcess(triggeredBy: string): Promise<void> {
   const script = path.join(process.cwd(), "scripts", "deploy-app.ts");
-  const child = spawn(process.execPath, ["--env-file=.env", "--import", "tsx", script], {
-    cwd: process.cwd(),
-    detached: true,
-    stdio: "ignore",
-    env: {
-      ...process.env,
-      DEPLOY_TRIGGERED_BY: triggeredBy,
-    },
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["--env-file=.env", "--import", "tsx", script], {
+      cwd: process.cwd(),
+      detached: true,
+      stdio: "ignore",
+      env: {
+        ...process.env,
+        DEPLOY_TRIGGERED_BY: triggeredBy,
+      },
+    });
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+    child.once("error", reject);
   });
-  child.unref();
 }
 
 /** Hapus deploy.log dan reset status.json (hanya jika deploy tidak berjalan). */
