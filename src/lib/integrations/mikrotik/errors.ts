@@ -1,11 +1,7 @@
 export function isMikrotikEmptyReplyError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
-  const e = err as { errno?: string; message?: string };
-  return (
-    e.errno === "UNKNOWNREPLY" ||
-    String(e.message ?? err).includes("!empty") ||
-    String(e.message ?? err).toLowerCase().includes("unknown reply")
-  );
+  const e = err as { message?: string };
+  return String(e.message ?? err).includes("!empty");
 }
 
 export function isMikrotikUnregisteredTagError(err: unknown): boolean {

@@ -1,14 +1,17 @@
+import { Channel, Receiver, RosException } from "node-routeros";
+
 /**
  * Patch node-routeros untuk kompatibilitas RouterOS 7.x:
  * - `!empty` saat query tidak menemukan data
+ * - `UNKNOWNREPLY` menjadi error channel yang tertangani
  * - `UNREGISTEREDTAG` saat respons datang setelah channel sudah ditutup
  */
 let patched = false;
 
 interface ChannelLike {
-  trapped: boolean;
   data: unknown[];
-  emit: (event: string, ...args: unknown[]) => void;
+  trapped: boolean;
+  emit: (event: string, ...args: unknown[]) => boolean;
   close: () => void;
 }
 
@@ -18,20 +21,20 @@ interface ReceiverLike {
   cleanUp: () => void;
 }
 
+type ChannelPrototype = {
+  processPacket: (this: ChannelLike, packet: string[]) => void;
+  onUnknown: (this: ChannelLike, reply: string) => void;
+};
+
+type ReceiverPrototype = {
+  sendTagData: (this: ReceiverLike, currentTag: string) => void;
+};
+
 function patchEmptyReply(): void {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require("node-routeros/dist/Channel") as {
-    Channel: {
-      prototype: {
-        processPacket: (packet: string[]) => void;
-      };
-    };
-  };
+  const channelPrototype = Channel.prototype as unknown as ChannelPrototype;
+  const original = channelPrototype.processPacket;
 
-  const { Channel } = mod;
-  const original = Channel.prototype.processPacket;
-
-  Channel.prototype.processPacket = function (this: ChannelLike, packet: string[]) {
+  channelPrototype.processPacket = function (packet: string[]) {
     const reply = packet[0];
     if (reply === "!empty") {
       if (!this.trapped) this.emit("done", this.data);
@@ -42,22 +45,20 @@ function patchEmptyReply(): void {
   };
 }
 
-function patchUnregisteredTag(): void {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require("node-routeros/dist/connector/Receiver") as {
-    Receiver: {
-      prototype: {
-        sendTagData: (currentTag: string) => void;
-      };
-    };
+function patchUnknownReply(): void {
+  const channelPrototype = Channel.prototype as unknown as ChannelPrototype;
+
+  channelPrototype.onUnknown = function (reply: string) {
+    this.emit("trap", new RosException("UNKNOWNREPLY", { reply }));
   };
+}
 
-  const { Receiver } = mod;
-  const original = Receiver.prototype.sendTagData;
+function patchUnregisteredTag(): void {
+  const receiverPrototype = Receiver.prototype as unknown as ReceiverPrototype;
+  const original = receiverPrototype.sendTagData;
 
-  Receiver.prototype.sendTagData = function (this: ReceiverLike, currentTag: string) {
+  receiverPrototype.sendTagData = function (currentTag: string) {
     if (!this.tags.get(currentTag)) {
-      // Respons telat setelah !done — abaikan agar tidak uncaughtException.
       this.cleanUp();
       return;
     }
@@ -67,17 +68,9 @@ function patchUnregisteredTag(): void {
 
 export function ensureLegacyApiEmptyReplyPatch(): void {
   if (patched) return;
+
+  patchEmptyReply();
+  patchUnknownReply();
+  patchUnregisteredTag();
   patched = true;
-
-  try {
-    patchEmptyReply();
-  } catch {
-    /* struktur modul berubah — abaikan */
-  }
-
-  try {
-    patchUnregisteredTag();
-  } catch {
-    /* struktur modul berubah — abaikan */
-  }
 }
