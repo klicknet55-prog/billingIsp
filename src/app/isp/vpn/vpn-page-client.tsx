@@ -104,31 +104,35 @@ function VpnPasswordField({
   const password = state.password ?? "";
 
   return (
-    <div className="flex items-center gap-1">
-      <span className="font-mono text-sm">
-        {visible && password ? password : "••••••••••••"}
-      </span>
-      {!password ? (
-        <form action={action}>
-          <input type="hidden" name="id" value={id} />
-          <Button type="submit" variant="ghost" size="sm" disabled={pending}>
-            <Eye className="size-4" />
-            Tampilkan
-          </Button>
-        </form>
-      ) : (
-        <>
-          <Button type="button" variant="ghost" size="icon" onClick={() => setVisible((v) => !v)}>
-            {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </Button>
-          {visible && password ? <CopyButton value={password} label="Password" /> : null}
-          <CopyL2tpScriptButton
-            publicHost={publicHost}
-            vpnUsername={vpnUsername}
-            password={password}
-          />
-        </>
-      )}
+    <div className="space-y-2">
+      <div className="flex items-center gap-1">
+        <span className="font-mono text-sm">
+          {visible && password ? password : "••••••••••••"}
+        </span>
+        {!password ? (
+          <form action={action}>
+            <input type="hidden" name="id" value={id} />
+            <Button type="submit" variant="ghost" size="sm" disabled={pending}>
+              <Eye className="size-4" />
+              Tampilkan
+            </Button>
+          </form>
+        ) : (
+          <>
+            <Button type="button" variant="ghost" size="icon" onClick={() => setVisible((v) => !v)}>
+              {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </Button>
+            {visible && password ? <CopyButton value={password} label="Password" /> : null}
+          </>
+        )}
+      </div>
+      {password ? (
+        <CopyL2tpScriptButton
+          publicHost={publicHost}
+          vpnUsername={vpnUsername}
+          password={password}
+        />
+      ) : null}
     </div>
   );
 }
