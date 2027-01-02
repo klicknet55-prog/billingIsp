@@ -19,6 +19,7 @@ import {
   toggleTenantVpnAction,
   type VpnActionState,
 } from "@/features/tenant-vpn/actions";
+import { buildMikrotikL2tpClientScript } from "@/features/tenant-vpn/mikrotik-script";
 import { buildVpnRouterPrefill } from "@/features/tenant-vpn/router-prefill";
 import type { VpnPortProbeResult } from "@/features/tenant-vpn/probe";
 
@@ -29,6 +30,7 @@ type VpnRow = {
   staticIp: string;
   listenPort: number;
   destinationPort: number;
+  winboxListenPort: number | null;
   status: "active" | "disabled";
   portProbe?: VpnPortProbeResult;
 };
@@ -53,7 +55,44 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-function VpnPasswordField({ id }: { id: string }) {
+function CopyL2tpScriptButton({
+  publicHost,
+  vpnUsername,
+  password,
+}: {
+  publicHost: string;
+  vpnUsername: string;
+  password: string;
+}) {
+  const { toast } = useToast();
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={async () => {
+        await navigator.clipboard.writeText(
+          buildMikrotikL2tpClientScript({ publicHost, vpnUsername, password })
+        );
+        toast({ title: "Script L2TP disalin", variant: "success" });
+      }}
+    >
+      <Copy className="size-4" />
+      Salin Script L2TP
+    </Button>
+  );
+}
+
+function VpnPasswordField({
+  id,
+  vpnUsername,
+  publicHost,
+}: {
+  id: string;
+  vpnUsername: string;
+  publicHost: string;
+}) {
   const [state, action, pending] = useActionState(revealTenantVpnPasswordAction, initial);
   const [visible, setVisible] = useState(false);
   const { toast } = useToast();
@@ -83,6 +122,11 @@ function VpnPasswordField({ id }: { id: string }) {
             {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </Button>
           {visible && password ? <CopyButton value={password} label="Password" /> : null}
+          <CopyL2tpScriptButton
+            publicHost={publicHost}
+            vpnUsername={vpnUsername}
+            password={password}
+          />
         </>
       )}
     </div>
@@ -142,12 +186,23 @@ function VpnCard({
           <div>
             <p className="text-xs text-muted-foreground">Password L2TP</p>
             {createdPassword ? (
-              <div className="flex items-center gap-1 font-mono text-amber-700 dark:text-amber-400">
-                {createdPassword}
-                <CopyButton value={createdPassword} label="Password" />
+              <div className="space-y-2">
+                <div className="flex items-center gap-1 font-mono text-amber-700 dark:text-amber-400">
+                  {createdPassword}
+                  <CopyButton value={createdPassword} label="Password" />
+                </div>
+                <CopyL2tpScriptButton
+                  publicHost={publicHost}
+                  vpnUsername={row.vpnUsername}
+                  password={createdPassword}
+                />
               </div>
             ) : (
-              <VpnPasswordField id={row.id} />
+              <VpnPasswordField
+                id={row.id}
+                vpnUsername={row.vpnUsername}
+                publicHost={publicHost}
+              />
             )}
           </div>
           <div>
@@ -160,14 +215,34 @@ function VpnCard({
               <span className="font-mono">{row.listenPort}</span> (bukan {row.destinationPort}).
             </p>
           </div>
+          {row.winboxListenPort !== null && (
+            <div>
+              <p className="text-xs text-muted-foreground">Endpoint Winbox publik</p>
+              <div className="flex items-center gap-1 font-mono">
+                {publicHost}:{row.winboxListenPort}
+                <CopyButton value={`${publicHost}:${row.winboxListenPort}`} label="Endpoint Winbox" />
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Port NAT {row.winboxListenPort} → {row.staticIp}:8291.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
           <p className="font-medium text-foreground">Setup L2TP client di Mikrotik</p>
+          <p className="mt-1">
+            Script membuat client L2TP tanpa PSK/IPsec dan tidak menambahkan default route.
+          </p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-4">
             <li>Buat interface L2TP client ke server VPN platform.</li>
             <li>Gunakan username & password di atas; IP static tunnel: {row.staticIp}.</li>
             <li>Setelah tunnel aktif, tambahkan router: IP {publicHost}, port {row.listenPort}.</li>
+            {row.winboxListenPort !== null && (
+              <li>
+                Winbox: hubungkan ke {publicHost}:{row.winboxListenPort}.
+              </li>
+            )}
           </ol>
         </div>
 
@@ -225,7 +300,7 @@ function CreateVpnForm({
   return (
     <form action={action} className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Sistem membuat akun L2TP + port forward NAT ke API Mikrotik. Endpoint publik:{" "}
+        Sistem membuat akun L2TP + port forward NAT ke API dan Winbox MikroTik jika dipilih. Endpoint publik:{" "}
         <span className="font-mono">{publicHost}:&lt;port&gt;</span>
       </p>
       <div className="space-y-2">
@@ -239,6 +314,21 @@ function CreateVpnForm({
           <option value="8728">8728 — Legacy API</option>
         </Select>
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          id="enableWinbox"
+          name="enableWinbox"
+          type="checkbox"
+          value="true"
+          className="mt-0.5 size-4"
+        />
+        <span>
+          Tambahkan forwarding Winbox
+          <span className="block text-xs text-muted-foreground">
+            Port tujuan MikroTik 8291; port publik dialokasikan otomatis.
+          </span>
+        </span>
+      </label>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={close}>
           Batal

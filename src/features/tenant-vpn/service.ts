@@ -113,6 +113,7 @@ export interface CreateTenantVpnInput {
   tenantId: string;
   label?: string;
   destinationPort: 443 | 8728;
+  enableWinbox: boolean;
 }
 
 export interface CreateTenantVpnResult {
@@ -123,6 +124,7 @@ export interface CreateTenantVpnResult {
   staticIp: string;
   listenPort: number;
   destinationPort: number;
+  winboxListenPort: number | null;
   publicHost: string;
   endpoint: string;
 }
@@ -144,22 +146,38 @@ export async function createTenantVpn(
   });
 
   const allAccounts = await db.query.tenantVpnAccounts.findMany({
-    columns: { staticIp: true, listenPort: true },
+    columns: {
+      staticIp: true,
+      listenPort: true,
+      winboxListenPort: true,
+    },
   });
   const usedIps = new Set(allAccounts.map((r) => r.staticIp));
-  const usedPorts = new Set(allAccounts.map((r) => r.listenPort));
+  const usedPorts = new Set(
+    allAccounts.flatMap((r) =>
+      r.winboxListenPort === null ? [r.listenPort] : [r.listenPort, r.winboxListenPort]
+    )
+  );
 
   const staticIp = await allocateStaticIp(usedIps);
   const listenPort = await allocateListenPort(usedPorts);
+  usedPorts.add(listenPort);
+  const winboxListenPort = input.enableWinbox
+    ? await allocateListenPort(usedPorts)
+    : null;
   const vpnUsername = await buildUniqueVpnUsername(input.tenantId, tenant?.domain);
   const password = generateVpnPassword();
   const id = newId("tvpn");
   const portForwardName = `nm-${input.tenantId.slice(-8)}-${id.slice(-8)}`;
+  const winboxPortForwardName = winboxListenPort
+    ? `${portForwardName}-winbox`
+    : null;
 
   const client = getVpnApiClient();
   log.info(`Membuat user VPN ${vpnUsername} → ${staticIp}`);
 
   await client.createUser({ username: vpnUsername, password, ip: staticIp });
+  const createdPortForwardNames: string[] = [];
   try {
     await client.createPortForwarding({
       name: portForwardName,
@@ -168,7 +186,41 @@ export async function createTenantVpn(
       destinationIp: staticIp,
       destinationPort: input.destinationPort,
     });
+    createdPortForwardNames.push(portForwardName);
+
+    if (winboxListenPort && winboxPortForwardName) {
+      await client.createPortForwarding({
+        name: winboxPortForwardName,
+        protocol: "tcp",
+        listenPort: winboxListenPort,
+        destinationIp: staticIp,
+        destinationPort: 8291,
+      });
+      createdPortForwardNames.push(winboxPortForwardName);
+    }
+
+    await db.insert(tenantVpnAccounts).values({
+      id,
+      tenantId: input.tenantId,
+      label: input.label?.trim() || null,
+      vpnUsername,
+      passwordEncrypted: encryptSecret(password),
+      staticIp,
+      portForwardName,
+      listenPort,
+      destinationPort: input.destinationPort,
+      winboxPortForwardName,
+      winboxListenPort,
+      status: "active",
+    });
   } catch (err) {
+    for (const name of createdPortForwardNames.reverse()) {
+      try {
+        await client.deletePortForwarding(name);
+      } catch (rollbackErr) {
+        log.error(`Rollback port-forward VPN gagal: ${name}`, rollbackErr);
+      }
+    }
     try {
       await client.deleteUser(vpnUsername);
     } catch (rollbackErr) {
@@ -176,19 +228,6 @@ export async function createTenantVpn(
     }
     throw err;
   }
-
-  await db.insert(tenantVpnAccounts).values({
-    id,
-    tenantId: input.tenantId,
-    label: input.label?.trim() || null,
-    vpnUsername,
-    passwordEncrypted: encryptSecret(password),
-    staticIp,
-    portForwardName,
-    listenPort,
-    destinationPort: input.destinationPort,
-    status: "active",
-  });
 
   const publicHost = getVpnPublicHost();
   return {
@@ -199,6 +238,7 @@ export async function createTenantVpn(
     staticIp,
     listenPort,
     destinationPort: input.destinationPort,
+    winboxListenPort,
     publicHost,
     endpoint: `${publicHost}:${listenPort}`,
   };
@@ -207,10 +247,14 @@ export async function createTenantVpn(
 async function removeVpnFromRemote(row: {
   vpnUsername: string;
   portForwardName: string;
+  winboxPortForwardName: string | null;
 }): Promise<void> {
   const client = getVpnApiClient();
   await client.deleteUser(row.vpnUsername);
   await client.deletePortForwarding(row.portForwardName);
+  if (row.winboxPortForwardName) {
+    await client.deletePortForwarding(row.winboxPortForwardName);
+  }
 }
 
 export async function deleteTenantVpn(tenantId: string, id: string): Promise<void> {

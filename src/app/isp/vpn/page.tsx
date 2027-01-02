@@ -33,7 +33,7 @@ export default async function VpnPage() {
       <>
         <PageHeader
           title="VPN Mikrotik"
-          description="Buat tunnel L2TP dan port forward API router dari dashboard."
+          description="Buat tunnel L2TP dan port forward API/Winbox router dari dashboard."
         />
         <Card className="border-amber-500/30 bg-amber-500/5">
           <CardContent className="p-4 text-sm text-amber-900 dark:text-amber-200">
@@ -57,7 +57,7 @@ export default async function VpnPage() {
       <>
         <PageHeader
           title="VPN Mikrotik"
-          description="Buat tunnel L2TP dan port forward API router dari dashboard."
+          description="Buat tunnel L2TP dan port forward API/Winbox router dari dashboard."
         />
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground">
@@ -82,6 +82,7 @@ export default async function VpnPage() {
       staticIp: r.staticIp,
       listenPort: r.listenPort,
       destinationPort: r.destinationPort,
+      winboxListenPort: r.winboxListenPort,
       status: r.status,
       portProbe: await probeVpnListenPort(publicHost, r.listenPort),
     }))
@@ -91,7 +92,7 @@ export default async function VpnPage() {
     <>
       <PageHeader
         title="VPN Mikrotik"
-        description={`Kelola akun VPN L2TP + NAT API router. Kuota: ${quotaText}${
+        description={`Kelola akun VPN L2TP + NAT API/Winbox router. Kuota: ${quotaText}${
           snapshot ? ` (Paket ${snapshot.paketNama})` : ""
         }`}
       />

@@ -381,6 +381,8 @@ export const tenantVpnAccounts = pgTable(
     portForwardName: text("port_forward_name").notNull(),
     listenPort: integer("listen_port").notNull(),
     destinationPort: integer("destination_port").notNull(),
+    winboxPortForwardName: text("winbox_port_forward_name"),
+    winboxListenPort: integer("winbox_listen_port"),
     status: text("status", { enum: ["active", "disabled"] })
       .notNull()
       .default("active"),
@@ -391,6 +393,8 @@ export const tenantVpnAccounts = pgTable(
     uniqueIndex("tenant_vpn_account_username_idx").on(t.vpnUsername),
     uniqueIndex("tenant_vpn_account_pf_name_idx").on(t.portForwardName),
     uniqueIndex("tenant_vpn_account_listen_port_idx").on(t.listenPort),
+    uniqueIndex("tenant_vpn_account_winbox_pf_name_idx").on(t.winboxPortForwardName),
+    uniqueIndex("tenant_vpn_account_winbox_listen_port_idx").on(t.winboxListenPort),
   ]
 );
 

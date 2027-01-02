@@ -1,6 +1,6 @@
 # Rencana Fitur VPN Mikrotik untuk Tenant
 
-> Integrasi VPN API (L2TP user + port forwarding NAT ke API Mikrotik) agar owner tenant bisa membuat koneksi VPN dari dalam aplikasi, dengan kuota `maxVpn` per paket SaaS dan kredensial API platform di `.env`.
+> Integrasi VPN API (L2TP user + port forwarding NAT ke API Mikrotik dan Winbox opsional) agar owner tenant bisa membuat koneksi VPN dari dalam aplikasi, dengan kuota `maxVpn` per paket SaaS dan kredensial API platform di `.env`.
 
 **Status:** Implemented  
 **Referensi API:** [VPN API Management (GitHub)](https://github.com/klicknet55-prog/vpn_api/blob/main/README.md)  
@@ -14,6 +14,7 @@
 - [x] Tabel `tenant_vpn_account` + migrasi PG/SQLite + delete-cascade
 - [x] Tambah `maxVpn` + fitur `vpn_mikrotik` + helper `saas-access` + quota snapshot
 - [x] Service/actions create/list/delete VPN dengan alokasi IP/port
+- [x] Opsi Winbox opsional dengan port forwarding kedua
 - [x] Halaman `/isp/vpn`, nav gating, integrasi router prefill
 - [x] Update `.env.example` dan seed paket contoh `maxVpn`
 
@@ -27,6 +28,7 @@ Fitur baru akan memanggil [VPN API Management](https://github.com/klicknet55-pro
 
 1. **POST `/users`** — buat akun L2TP (username, password, IP static)
 2. **POST `/port-forwardings`** — NAT `listen_port` publik → `staticIp:443|8728` (API Mikrotik)
+3. Jika Winbox dipilih, buat forwarding kedua dari port publik unik → `staticIp:8291`
 
 **Tidak** termasuk fase 1: proxy subdomain + SSL (`/proxy-routes`) — bisa ditambah nanti.
 
@@ -37,12 +39,16 @@ sequenceDiagram
   participant VpnApi as VPN_API_Server
   participant Mk as Mikrotik
 
-  Owner->>App: Buat VPN (pilih port API 443/8728)
+  Owner->>App: Buat VPN (pilih port API, opsional Winbox)
   App->>App: Cek paket vpn_mikrotik + kuota maxVpn
   App->>VpnApi: POST /users
   VpnApi-->>App: username, password, staticIp
   App->>VpnApi: POST /port-forwardings
   VpnApi-->>App: listen_port
+  opt Winbox dipilih
+    App->>VpnApi: POST /port-forwardings (tujuan 8291)
+    VpnApi-->>App: winbox_listen_port
+  end
   App->>App: Simpan tenant_vpn_account
   App-->>Owner: Kredensial + endpoint publik
   Owner->>Mk: Setup L2TP client ke VPN server
@@ -101,6 +107,8 @@ Tabel baru di [`schema.pg.ts`](../src/lib/db/schema.pg.ts) / [`schema.sqlite.ts`
 | `port_forward_name` | Nama rule di VPN API |
 | `listen_port` | Port publik NAT |
 | `destination_port` | `443` atau `8728` |
+| `winbox_port_forward_name` | Nama rule Winbox, nullable |
+| `winbox_listen_port` | Port publik Winbox, nullable |
 | `status` | `active` \| `disabled` |
 | `created_at` / `updated_at` | |
 
@@ -152,13 +160,13 @@ Folder: `src/features/tenant-vpn/`
 | Fungsi | Logika |
 |--------|--------|
 | `listTenantVpns(tenantId)` | List akun VPN tenant |
-| `createTenantVpn({ tenantId, label?, destinationPort })` | Alokasi IP/port unik dari pool env + DB, generate password, panggil VPN API, simpan DB |
+| `createTenantVpn({ tenantId, label?, destinationPort, enableWinbox })` | Alokasi IP/port unik dari pool env + DB, generate password, buat forwarding API dan Winbox opsional, simpan DB |
 | `deleteTenantVpn(tenantId, id)` | Hapus port-forward + user di API, hapus DB |
 | `toggleTenantVpn(tenantId, id, enabled)` | Panggil disable/enable API |
 
 **Alokasi IP:** scan `static_ip` existing, pilih IP berikutnya dalam range `VPN_IP_POOL_START`–`VPN_IP_POOL_END`.
 
-**Alokasi listen port:** `VPN_LISTEN_PORT_START + offset` — cek unik di DB.
+**Alokasi listen port:** `VPN_LISTEN_PORT_START + offset` — cek unik di DB untuk port API maupun Winbox.
 
 **Username:** `nm-{sanitizedDomain}` atau fallback `nm-{tenantId.slice(-8)}` — cek unik di DB.
 
@@ -171,10 +179,12 @@ Actions: `src/features/tenant-vpn/actions.ts` — `requireUser(["owner","admin"]
 ### Halaman baru: `/isp/vpn` → `/dashboard/vpn`
 
 - `src/app/isp/vpn/page.tsx` — list VPN, kuota, tombol buat/hapus
-- Form buat: label opsional + pilih **Port API Mikrotik** (`443` REST / `8728` Legacy)
+- Form buat: label opsional + pilih **Port API Mikrotik** (`443` REST / `8728` Legacy) + checkbox Winbox opsional (port tujuan `8291`)
 - Kartu detail per VPN:
   - Username, password (tombol tampilkan), static IP
   - Endpoint untuk router: `{VPN_API_PUBLIC_HOST}:{listen_port}`
+  - Endpoint Winbox jika diaktifkan: `{VPN_API_PUBLIC_HOST}:{winbox_listen_port}`
+  - Tombol salin script L2TP RouterOS dengan host, username, dan password; script tidak menyertakan PSK/IPsec atau default route
   - Instruksi singkat setup L2TP client Mikrotik
   - Tombol **"Tambah router dengan endpoint ini"** → link ke `/dashboard/router/tambah?ip=...&port=...`
 

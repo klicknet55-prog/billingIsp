@@ -18,6 +18,7 @@ export type VpnActionState = ActionState & {
     staticIp: string;
     endpoint: string;
     destinationPort: number;
+    winboxListenPort: number | null;
   };
   password?: string;
 };
@@ -31,13 +32,19 @@ export async function createTenantVpnAction(
   const label = String(formData.get("label") ?? "").trim();
   const destinationRaw = String(formData.get("destinationPort") ?? "443");
   const destinationPort = destinationRaw === "8728" ? 8728 : 443;
+  const enableWinbox = formData.get("enableWinbox") === "true";
 
   if (label.length > 80) {
     return { error: "Label maksimal 80 karakter." };
   }
 
   try {
-    const created = await createTenantVpn({ tenantId, label: label || undefined, destinationPort });
+    const created = await createTenantVpn({
+      tenantId,
+      label: label || undefined,
+      destinationPort,
+      enableWinbox,
+    });
     revalidatePath("/dashboard/vpn");
     revalidatePath("/dashboard/router");
     return {
@@ -49,6 +56,7 @@ export async function createTenantVpnAction(
         staticIp: created.staticIp,
         endpoint: created.endpoint,
         destinationPort: created.destinationPort,
+        winboxListenPort: created.winboxListenPort,
       },
     };
   } catch (err) {

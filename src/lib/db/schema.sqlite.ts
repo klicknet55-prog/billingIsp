@@ -407,12 +407,18 @@ export const tenantVpnAccounts = sqliteTable(
     portForwardName: text("port_forward_name").notNull().unique(),
     listenPort: integer("listen_port").notNull().unique(),
     destinationPort: integer("destination_port").notNull(),
+    winboxPortForwardName: text("winbox_port_forward_name"),
+    winboxListenPort: integer("winbox_listen_port"),
     status: text("status", { enum: ["active", "disabled"] })
       .notNull()
       .default("active"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull().default(now),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().default(now),
-  }
+  },
+  (t) => [
+    uniqueIndex("tenant_vpn_account_winbox_pf_name_idx").on(t.winboxPortForwardName),
+    uniqueIndex("tenant_vpn_account_winbox_listen_port_idx").on(t.winboxListenPort),
+  ]
 );
 
 /** API key tenant untuk REST API v1 (hash only, plain key shown once at create). */

@@ -453,6 +453,8 @@ export function applyAppSchemaMigrations(
         port_forward_name TEXT NOT NULL UNIQUE,
         listen_port INTEGER NOT NULL UNIQUE,
         destination_port INTEGER NOT NULL,
+        winbox_port_forward_name TEXT,
+        winbox_listen_port INTEGER,
         status TEXT NOT NULL DEFAULT 'active',
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch())
@@ -460,6 +462,25 @@ export function applyAppSchemaMigrations(
     `);
     applied++;
     if (log) console.log("[ok]   tabel tenant_vpn_account dibuat");
+  }
+
+  if (hasDbTable(db, "tenant_vpn_account")) {
+    if (!hasColumn(db, "tenant_vpn_account", "winbox_port_forward_name")) {
+      db.exec("ALTER TABLE tenant_vpn_account ADD COLUMN winbox_port_forward_name TEXT");
+      applied++;
+      if (log) console.log("[ok]   kolom tenant_vpn_account.winbox_port_forward_name ditambahkan");
+    }
+    if (!hasColumn(db, "tenant_vpn_account", "winbox_listen_port")) {
+      db.exec("ALTER TABLE tenant_vpn_account ADD COLUMN winbox_listen_port INTEGER");
+      applied++;
+      if (log) console.log("[ok]   kolom tenant_vpn_account.winbox_listen_port ditambahkan");
+    }
+    db.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS tenant_vpn_account_winbox_pf_name_idx ON tenant_vpn_account(winbox_port_forward_name)"
+    );
+    db.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS tenant_vpn_account_winbox_listen_port_idx ON tenant_vpn_account(winbox_listen_port)"
+    );
   }
 
   if (hasDbTable(db, "pelanggan") && hasColumn(db, "pelanggan", "tgl_daftar")) {

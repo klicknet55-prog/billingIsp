@@ -162,6 +162,13 @@
       "when": 1796800548538,
       "tag": "0022_brief_albert_cleary",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798873113926,
+      "tag": "0023_light_raza",
+      "breakpoints": true
     }
   ]
 }
