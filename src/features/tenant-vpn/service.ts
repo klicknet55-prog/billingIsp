@@ -209,16 +209,8 @@ async function removeVpnFromRemote(row: {
   portForwardName: string;
 }): Promise<void> {
   const client = getVpnApiClient();
-  try {
-    await client.deletePortForwarding(row.portForwardName);
-  } catch (err) {
-    log.warn(`Hapus port-forward ${row.portForwardName} gagal`, err);
-  }
-  try {
-    await client.deleteUser(row.vpnUsername);
-  } catch (err) {
-    log.warn(`Hapus user VPN ${row.vpnUsername} gagal`, err);
-  }
+  await client.deleteUser(row.vpnUsername);
+  await client.deletePortForwarding(row.portForwardName);
 }
 
 export async function deleteTenantVpn(tenantId: string, id: string): Promise<void> {
